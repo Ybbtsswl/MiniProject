@@ -55,6 +55,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.net.URL
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private val ProfileBackground: Color get() = if (MoneeThemeState.isDark) Color(0xFF161616) else Color(0xFFF8F8FF)
 private val ProfileText: Color get() = if (MoneeThemeState.isDark) Color(0xFFF4F4F5) else Color(0xFF172033)
@@ -72,6 +75,9 @@ fun ProfileScreen(
     var profile by remember { mutableStateOf<Profile?>(null) }
     var avatarUrl by remember { mutableStateOf<String?>(null) }
     var darkMode by remember { mutableStateOf(false) }
+    var safeToSpendAmount by remember { mutableStateOf(0.0) }
+    var safeToSpendPercent by remember { mutableStateOf<Int?>(null) }
+    var safeToSpendMonth by remember { mutableStateOf(LocalDate.now().format(DateTimeFormatter.ofPattern("MMMM"))) }
     var page by remember { mutableStateOf("main") }
     var showImagePicker by remember { mutableStateOf(false) }
     var isUploadingAvatar by remember { mutableStateOf(false) }
@@ -86,6 +92,16 @@ fun ProfileScreen(
                 avatarUrl = loadedProfile.avatarUrl
                 darkMode = loadedProfile.darkMode
             }
+            val month = LocalDate.now().toString().substring(0, 7)
+            val incomes = com.example.miniproject.repository.IncomeRepository().getIncome(userId).getOrNull().orEmpty()
+            val expenses = com.example.miniproject.repository.ExpenseRepository().getExpenses(userId).getOrNull().orEmpty()
+            val monthlyIncome = incomes.filter { it.incomeDate.startsWith(month) }.sumOf { it.amount }
+            val monthlyExpenses = expenses.filter { it.date.startsWith(month) }.sumOf { it.amount }
+            safeToSpendAmount = (monthlyIncome - monthlyExpenses).coerceAtLeast(0.0)
+            safeToSpendPercent = if (monthlyIncome > 0.0) {
+                ((safeToSpendAmount / monthlyIncome) * 100).toInt().coerceIn(0, 100)
+            } else null
+            safeToSpendMonth = LocalDate.now().format(DateTimeFormatter.ofPattern("MMMM"))
         }
     }
 
@@ -155,16 +171,21 @@ fun ProfileScreen(
                 darkMode = updated.darkMode
             }
         )
-        "help" -> HelpSupportScreen(onBack = { page = "main" })
+        "help" -> HelpSupportScreen(userId = userId, onBack = { page = "main" })
+        "about" -> AboutMoneeScreen(onBack = { page = "main" })
         else -> ProfileContent(
             name = profile?.fullName?.ifBlank { null } ?: "Alex Morgan",
             email = profile?.email?.ifBlank { null } ?: "alex.morgan@gmail.com",
             userId = userId,
             avatarUrl = avatarUrl,
+            safeToSpendAmount = safeToSpendAmount,
+            safeToSpendPercent = safeToSpendPercent,
+            safeToSpendMonth = safeToSpendMonth,
             isUploadingAvatar = isUploadingAvatar,
             onChangeAvatar = { showImagePicker = true },
             onMyProfile = { page = "settings" },
             onHelpSupport = { page = "help" },
+            onAbout = { page = "about" },
             onSignOut = onSignOut
         )
     }
@@ -198,10 +219,14 @@ private fun ProfileContent(
     email: String,
     userId: String?,
     avatarUrl: String?,
+    safeToSpendAmount: Double,
+    safeToSpendPercent: Int?,
+    safeToSpendMonth: String,
     isUploadingAvatar: Boolean,
     onChangeAvatar: () -> Unit,
     onMyProfile: () -> Unit,
     onHelpSupport: () -> Unit,
+    onAbout: () -> Unit,
     onSignOut: () -> Unit
 ) {
     Column(
@@ -283,11 +308,11 @@ private fun ProfileContent(
         }
 
         Spacer(Modifier.height(48.dp))
-        SafeToSpendCard()
+        SafeToSpendCard(safeToSpendAmount, safeToSpendPercent, safeToSpendMonth)
         Spacer(Modifier.height(18.dp))
         ProfileItem("▣", "Setting", onClick = onMyProfile)
         ProfileItem("♧", "Help & Support", onClick = onHelpSupport)
-        ProfileItem("ⓘ", "About monee", "v2.4.1") { }
+        ProfileItem("ⓘ", "About Monee", "v2.4.1", onClick = onAbout)
 
         Spacer(Modifier.height(18.dp))
         Row(
@@ -506,6 +531,13 @@ private fun ProfileSettingsScreen(
     if (showPasswordDialog) {
         AlertDialog(
             onDismissRequest = { if (!passwordSaving) showPasswordDialog = false },
+            icon = {
+                Box(
+                    modifier = Modifier.size(64.dp).clip(CircleShape)
+                        .background(Color(0xFFFFE9A6)),
+                    contentAlignment = Alignment.Center
+                ) { Text("🔒", fontSize = 30.sp) }
+            },
             title = { Text("Change password", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -560,13 +592,22 @@ private fun ProfileSettingsScreen(
             },
             dismissButton = {
                 TextButton(enabled = !passwordSaving, onClick = { showPasswordDialog = false }) { Text("Cancel", color = Color.Black) }
-            }
+            },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = Color.White
         )
     }
 
     if (showNameDialog) {
         AlertDialog(
             onDismissRequest = { if (!nameSaving) showNameDialog = false },
+            icon = {
+                Box(
+                    modifier = Modifier.size(64.dp).clip(CircleShape)
+                        .background(Color(0xFFFFE9A6)),
+                    contentAlignment = Alignment.Center
+                ) { Text("👤", fontSize = 30.sp) }
+            },
             title = { Text("Change name", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -617,7 +658,9 @@ private fun ProfileSettingsScreen(
             },
             dismissButton = {
                 TextButton(enabled = !nameSaving, onClick = { showNameDialog = false }) { Text("Cancel", color = Color.Black) }
-            }
+            },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = Color.White
         )
     }
 
@@ -659,8 +702,9 @@ private fun ProfileSettingsScreen(
 }
 
 @Composable
-private fun HelpSupportScreen(onBack: () -> Unit) {
+private fun HelpSupportScreen(userId: String?, onBack: () -> Unit) {
     val context = LocalContext.current
+    var expandedQuestion by remember { mutableStateOf<Int?>(null) }
     Column(
         modifier = Modifier.fillMaxSize().background(ProfileBackground)
             .verticalScroll(rememberScrollState()).padding(20.dp)
@@ -678,14 +722,26 @@ private fun HelpSupportScreen(onBack: () -> Unit) {
         Spacer(Modifier.height(20.dp))
         Text("Frequently asked questions", color = ProfileText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(12.dp))
-        SupportInfo("How do I add a transaction?", "Use the + button on the dashboard, then choose income or expense.")
-        SupportInfo("How do I change my profile picture?", "Open Profile and tap the picture to choose Gallery or Camera.")
-        SupportInfo("How do I reset my password?", "Use Forgot password on the login screen and enter the email OTP.")
+        val questions = listOf(
+            "How can I quickly record an expense using a receipt?" to "Tap the + button on the dashboard, select Expense, and use the camera to snap your receipt. Monee's AI scanner automatically extracts the items, total amount, and tax so you can review and confirm the details before saving.",
+            "How do I split a bill with friends who don't have the app?" to "Go to Split Bill, create a shared bill or group, and add participants—including unregistered contacts. You can split the total equally or assign individual items by percentage, and track who has paid or still owes a balance.",
+            "How do I automate recurring income like my monthly salary?" to "Open Income, add a new record, and enable the Recurring option with your amount and payment schedule. Monee will log it automatically, and if you edit or delete the recurring rule, your past income history stays intact.",
+            "How do budgets and group savings challenges work?" to "Set monthly spending limits by category in Budget to receive alerts when you near or exceed your limit. In Savings, create personal target goals with deadlines or invite friends to a shared group challenge to track everyone's combined progress.",
+            "How can I view my financial trends or export a report?" to "Visit Analytics to compare your income, expenses, and savings across weekly, monthly, or custom date ranges. You can also export any report as a PDF file to download, print, or share."
+        )
+        questions.forEachIndexed { index, (question, answer) ->
+            SupportInfo(question, answer, expandedQuestion == index) {
+                expandedQuestion = if (expandedQuestion == index) null else index
+            }
+        }
         Spacer(Modifier.height(22.dp))
         Button(
             onClick = {
+                val subject = "[Monee Support] Issue from User ${userId ?: "unknown"}"
+                val body = "Please describe your issue here.\n\nDevice: Android\nApp version: v2.4.1"
                 val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:support@monee.app"))
-                    .putExtra(Intent.EXTRA_SUBJECT, "Monee support request")
+                    .putExtra(Intent.EXTRA_SUBJECT, subject)
+                    .putExtra(Intent.EXTRA_TEXT, body)
                 context.startActivity(intent)
             },
             modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -696,24 +752,68 @@ private fun HelpSupportScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun SupportInfo(question: String, answer: String) {
+private fun AboutMoneeScreen(onBack: () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp).clip(RoundedCornerShape(14.dp))
-            .background(ProfileCard).padding(14.dp)
+        modifier = Modifier.fillMaxSize().background(ProfileBackground)
+            .verticalScroll(rememberScrollState()).padding(20.dp)
     ) {
-        Text(question, color = ProfileText, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(5.dp))
-        Text(answer, color = ProfileMuted, fontSize = 13.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                androidx.compose.material3.Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = ProfileText
+                )
+            }
+            Text("About Monee", color = ProfileText, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(20.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                .background(if (MoneeThemeState.isDark) Color(0xFF3A321B) else Color(0xFFFFF7D6))
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("💰", fontSize = 42.sp)
+            Spacer(Modifier.height(10.dp))
+            Text("Monee", color = ProfileText, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("Your money, made smarter.", color = ProfileMuted, fontSize = 13.sp)
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "Monee helps you record income and expenses, manage recurring income, plan budgets, split bills, and understand your financial trends.",
+                color = ProfileText,
+                fontSize = 14.sp
+            )
+            Spacer(Modifier.height(14.dp))
+            Text("Version 2.4.1", color = ProfileMuted, fontSize = 12.sp)
+        }
     }
 }
 
 @Composable
-private fun SafeToSpendCard() {
+private fun SupportInfo(question: String, answer: String, expanded: Boolean, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp).clip(RoundedCornerShape(14.dp))
+            .background(ProfileCard).clickable(onClick = onClick).padding(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(question, color = ProfileText, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(if (expanded) "⌃" else "⌄", color = ProfileMuted, fontSize = 20.sp)
+        }
+        if (expanded) {
+            Spacer(Modifier.height(8.dp))
+            Text(answer, color = ProfileMuted, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun SafeToSpendCard(amount: Double, percent: Int?, month: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(ProfileCard)
+            .background(if (MoneeThemeState.isDark) Color(0xFF3A321B) else Color(0xFFFFF7D6))
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -726,12 +826,12 @@ private fun SafeToSpendCard() {
         ) { Text("▣", color = Color(0xFF806500), fontSize = 18.sp) }
 
         Column(Modifier.padding(start = 12.dp)) {
-            Text("May Safe-to-Spend", color = ProfileMuted, fontSize = 10.sp)
-            Text("RM1,420.00", color = ProfileText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("$month Safe-to-Spend", color = ProfileMuted, fontSize = 10.sp)
+            Text(String.format(Locale.US, "RM %,.2f", amount), color = ProfileText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.weight(1f))
         Text(
-            "82% On Track",
+            if (percent == null) "No data" else "$percent% On Track",
             color = Color(0xFF8A5B20),
             fontSize = 10.sp,
             modifier = Modifier
@@ -776,10 +876,14 @@ private fun ProfileScreenPreview() {
             email = "alex.morgan@gmail.com",
             userId = null,
             avatarUrl = null,
+            safeToSpendAmount = 0.0,
+            safeToSpendPercent = null,
+            safeToSpendMonth = "November",
             isUploadingAvatar = false,
             onChangeAvatar = { },
             onMyProfile = { },
             onHelpSupport = { },
+            onAbout = { },
             onSignOut = { }
         )
     }

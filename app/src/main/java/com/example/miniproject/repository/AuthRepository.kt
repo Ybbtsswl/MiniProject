@@ -102,15 +102,20 @@ class AuthRepository(
     suspend fun requestPasswordRecovery(email: String): Result<Unit> {
         return try {
             val normalizedEmail = email.trim().lowercase(Locale.ROOT)
-            val emailExists = supabase.postgrest.rpc(
-                "email_exists_for_recovery",
-                parameters = buildJsonObject { put("email_input", normalizedEmail) }
-            ).decodeSingle<Boolean>()
+            // The RPC is only an optional account check. A decoding issue must
+            // not prevent the actual Supabase recovery request from running.
+            val emailExists = runCatching {
+                supabase.postgrest.rpc(
+                    "email_exists_for_recovery",
+                    parameters = buildJsonObject { put("email_input", normalizedEmail) }
+                ).decodeSingle<Boolean>()
+            }.getOrNull()
 
-            if (!emailExists) {
+            if (emailExists == false) {
                 error("Email not found. Please check the email address and try again.")
             }
 
+            // This sends the recovery email/OTP through Supabase Auth.
             supabase.auth.resetPasswordForEmail(normalizedEmail)
             Result.success(Unit)
         } catch (error: Exception) {

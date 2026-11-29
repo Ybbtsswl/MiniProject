@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -198,13 +200,8 @@ private fun DashboardContent(
         BalanceCard(balance = balance, change = balanceChange)
         Spacer(modifier = Modifier.height(18.dp))
         MonthlyOverview(income = income, expenses = monthlyExpenses, allExpenses = expenses, allIncomes = incomes)
-        Spacer(modifier = Modifier.height(22.dp))
-        Text(
-            text = "Quick Actions",
-            color = MoneeInk,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
-        )
+        Spacer(modifier = Modifier.height(32.dp))
+
         Spacer(modifier = Modifier.height(12.dp))
         QuickActionGrid(
             onIncome = onAddIncome,
@@ -455,45 +452,67 @@ private fun QuickActionGrid(
     onSavings: () -> Unit,
     onReports: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuickAction("✓", "Income", Modifier.weight(1f), onClick = onIncome)
-            QuickAction("📄", "Expenses", Modifier.weight(1f), onClick = onExpense)
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuickAction("📈", "Analytics", Modifier.weight(1f), onClick = onReports)
-            QuickAction("📋", "Split Bill", Modifier.weight(1f), onClick = onSplitBill)
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuickAction("🐷", "Savings", Modifier.weight(1f), onClick = onSavings)
-            QuickAction("⊘", "Budget", Modifier.weight(1f), onClick = onBudget)
-        }
+    val quickActionsState = rememberLazyListState()
+    LazyRow(
+        state = quickActionsState,
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp)
+    ) {
+        item { QuickAction("✓", "Income", Color(0xFFFFE58A), onClick = onIncome) }
+        item { QuickAction("📄", "Expenses", Color(0xFFBDE3F4), onClick = onExpense) }
+        item { QuickAction("📈", "Analytics", Color(0xFFF7B3AC), onClick = onReports) }
+        item { QuickAction("📋", "Split Bill", Color(0xFFE8CC78), onClick = onSplitBill) }
+        item { QuickAction("🐷", "Savings", Color(0xFFFFE9A6), onClick = onSavings) }
+        item { QuickAction("⊘", "Budget", Color(0xFFE6E6E6), onClick = onBudget) }
+    }
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)
+            .height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFFE5E5E5))
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth(0.48f).fillMaxHeight()
+                .clip(RoundedCornerShape(2.dp)).background(Color(0xFF8D8D8D))
+        )
     }
 }
 
 @Composable
 private fun QuickAction(
-    icon: String, label: String, modifier: Modifier = Modifier, onClick: () -> Unit
+    icon: String,
+    label: String,
+    iconBackground: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(50.dp)
-    Row(
+    Column(
         modifier = modifier
-            .height(72.dp)
-            .clip(shape)
-            .background(CardColor)
-            .border(1.dp, MoneeBorder, shape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .width(88.dp)
+            .clickable(role = Role.Button, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            Modifier.size(36.dp).clip(CircleShape).background(MoneeYellowSoft),
+            Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(iconBackground),
             contentAlignment = Alignment.Center
         ) {
-            Text(icon, color = MoneeAmber, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                icon,
+                color = MoneeAmber,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
-        Spacer(Modifier.width(12.dp))
-        Text(label, color = MoneeInk, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = label,
+            color = MoneeInk,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
     }
 }
 

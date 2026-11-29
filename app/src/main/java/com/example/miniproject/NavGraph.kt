@@ -185,13 +185,12 @@ fun AppNavHost(
                 onVerify = { token -> authRepository.verifyRegistrationOtp(email, token, name) },
                 onResend = { authRepository.resendRegistrationOtp(email) },
                 onVerified = {
-                    navController.navigate(Screen.Dashboard.route) {
+                    navController.navigate(Screen.Auth.createRoute(false)) {
                         popUpTo(Screen.RegistrationOtp.route) { inclusive = true }
                     }
                 },
-                onBack = { navController.navigate(Screen.Auth.createRoute(true)) {
-                    popUpTo(Screen.RegistrationOtp.route) { inclusive = true }
-                } }
+                // Return to the existing registration screen so its entered fields remain.
+                onBack = { navController.popBackStack() }
             )
         }
 

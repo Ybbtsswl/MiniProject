@@ -3,6 +3,7 @@ package com.example.miniproject.screen.auth
 import androidx.compose.foundation.background
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -17,6 +20,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.runtime.Composable
@@ -27,12 +31,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.example.miniproject.screen.componentUI.PasswordField
@@ -63,6 +71,7 @@ fun ForgotPasswordScreen(
     var message by rememberSaveable { mutableStateOf("") }
     var isLoading by rememberSaveable { mutableStateOf(false) }
     var secondsRemaining by rememberSaveable { mutableIntStateOf(OTP_WINDOW_SECONDS) }
+    var showResetSuccess by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(step, secondsRemaining) {
@@ -90,24 +99,36 @@ fun ForgotPasswordScreen(
                 )
             }
         }
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(24.dp))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier.size(86.dp).clip(CircleShape)
+                    .background(Yellow.copy(alpha = 0.24f)),
+                contentAlignment = Alignment.Center
+            ) { Text("🔐", fontSize = 42.sp) }
+        }
+        Spacer(Modifier.height(18.dp))
         Text(
             text = when (step) {
                 0 -> "Forgot password?"
                 1 -> "Verify recovery OTP"
                 else -> "Create new password"
             },
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center,
             fontSize = 28.sp,
             fontWeight = FontWeight.Bold,
             color = Ink
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             text = when (step) {
                 0 -> "Enter your registered email address."
                 1 -> "Enter the OTP sent to $email"
                 else -> "Choose a new password for your account."
             },
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center,
             color = Muted
         )
         Spacer(Modifier.height(22.dp))
@@ -188,11 +209,11 @@ fun ForgotPasswordScreen(
                                 message = ""
                             }
                             1 -> { step = 2; message = "" }
-                            else -> onCompleted()
+                            else -> showResetSuccess = true
                         }
                     }.onFailure { error ->
                         message = when (step) {
-                            0 -> error.message?.takeIf { it.contains("Email not found", ignoreCase = true) }
+                            0 -> error.message?.takeIf { it.isNotBlank() }
                                 ?: "Unable to send the recovery email. Check the email and try again."
                             1 -> "Incorrect or expired OTP."
                             else -> "Unable to update the password. Please try again."
@@ -231,5 +252,59 @@ fun ForgotPasswordScreen(
             ) { Text("Resend OTP", color = Ink) }
         }
 
+    }
+    if (showResetSuccess) {
+        ResetSuccessDialog(
+            onContinue = {
+                showResetSuccess = false
+                onCompleted()
+            }
+        )
+    }
+}
+
+@Composable
+private fun ResetSuccessDialog(onContinue: () -> Unit) {
+    Dialog(onDismissRequest = {}) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            shape = RoundedCornerShape(28.dp),
+            color = Color.White
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier.size(74.dp).clip(CircleShape)
+                        .background(Yellow.copy(alpha = 0.28f)),
+                    contentAlignment = Alignment.Center
+                ) { Text("✓", fontSize = 38.sp, fontWeight = FontWeight.Bold, color = Ink) }
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "Password reset successfully",
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Ink,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Your new password has been saved. Please continue to login.",
+                    color = Muted,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(22.dp))
+                Button(
+                    onClick = onContinue,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Yellow,
+                        contentColor = Color(0xFF202020)
+                    )
+                ) { Text("Continue to Login", fontWeight = FontWeight.Bold) }
+            }
+        }
     }
 }

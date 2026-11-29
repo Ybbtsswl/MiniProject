@@ -2,6 +2,7 @@ package com.example.miniproject.screen.auth
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,11 +10,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -27,12 +31,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import com.example.miniproject.ui.theme.MoneeCream
@@ -56,6 +63,7 @@ fun RegistrationOtpScreen(
     var message by rememberSaveable { mutableStateOf("") }
     var isLoading by rememberSaveable { mutableStateOf(false) }
     var secondsRemaining by rememberSaveable { mutableIntStateOf(OTP_WINDOW_SECONDS) }
+    var showRegistrationSuccess by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(secondsRemaining) {
@@ -83,10 +91,30 @@ fun RegistrationOtpScreen(
                 )
             }
         }
-        Spacer(Modifier.height(32.dp))
-        Text("Verify your email", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Ink)
-        Spacer(Modifier.height(10.dp))
-        Text("Enter the OTP sent to $email", color = MoneeMuted)
+        Spacer(Modifier.height(24.dp))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier.size(86.dp).clip(CircleShape)
+                    .background(Yellow.copy(alpha = 0.24f)),
+                contentAlignment = Alignment.Center
+            ) { Text("✉️", fontSize = 42.sp) }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(
+            "Verify your email",
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold,
+            color = Ink
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Enter the OTP sent to $email",
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center,
+            color = MoneeMuted
+        )
         Spacer(Modifier.height(22.dp))
 
         OutlinedTextField(
@@ -121,7 +149,7 @@ fun RegistrationOtpScreen(
                 isLoading = true
                 scope.launch {
                     onVerify(otp)
-                        .onSuccess { onVerified() }
+                        .onSuccess { showRegistrationSuccess = true }
                         .onFailure { message = "Incorrect or expired OTP. Please try again." }
                     isLoading = false
                 }
@@ -146,5 +174,52 @@ fun RegistrationOtpScreen(
             colors = ButtonDefaults.textButtonColors(contentColor = Ink)
         ) { Text("Resend OTP") }
 
+    }
+    if (showRegistrationSuccess) {
+        Dialog(onDismissRequest = {}) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(18.dp),
+                shape = RoundedCornerShape(28.dp),
+                color = Color.White
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier.size(74.dp).clip(CircleShape)
+                            .background(Yellow.copy(alpha = 0.28f)),
+                        contentAlignment = Alignment.Center
+                    ) { Text("✓", fontSize = 38.sp, fontWeight = FontWeight.Bold, color = Ink) }
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "Account created successfully",
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Ink,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Please continue to login.",
+                        color = MoneeMuted,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(22.dp))
+                    Button(
+                        onClick = {
+                            showRegistrationSuccess = false
+                            onVerified()
+                        },
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Yellow,
+                            contentColor = Color(0xFF202020)
+                        )
+                    ) { Text("Continue to Login", fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
     }
 }
