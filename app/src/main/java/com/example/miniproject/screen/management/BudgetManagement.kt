@@ -596,12 +596,13 @@ fun BudgetCardItem(
                     Spacer(Modifier.width(4.dp))
                     Text("Edit", fontSize = 11.sp)
                 }
-                IconButton(
-                    onClick = onDelete,
+                Box(
                     modifier =
                         Modifier.size(26.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(MoneeColors.DangerBg),
+                            .background(MoneeColors.DangerBg)
+                            .clickable(onClick = onDelete),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.Default.Delete,
