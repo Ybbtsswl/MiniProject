@@ -2,6 +2,8 @@ package com.example.miniproject.screen
 
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import android.annotation.SuppressLint
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -76,7 +78,19 @@ data class TempParticipant(
     val userId: String? = null
 )
 
+// Which page the manage dialog opens on
+enum class ManageStart { ADD_PEOPLE, EDIT_GROUP, CREATE_GROUP }
+
+private enum class ManagePage { ADD_PEOPLE, EDIT_GROUP, NEW_GROUP }
+
 private val DECIMAL_REGEX = Regex("^\\d*\\.?\\d*$")
+
+// One key per real person, so the same friend isn't listed twice when he is in several groups
+private fun personKey(p: TempParticipant): String =
+    p.userId ?: ("guest:" + p.name.trim().lowercase())
+
+private fun memberKey(m: GroupMember): String =
+    m.userId ?: ("guest:" + m.name.trim().lowercase())
 
 // ==========================================
 // MAIN SCREEN
@@ -98,9 +112,12 @@ fun AddSplitBillScreen(
 
     var billTitle by remember { mutableStateOf("") }
     var selectedGroup by remember { mutableStateOf("") }
+    var selectedGroupId by remember { mutableStateOf("") }
     var showManageDialog by remember { mutableStateOf(false) }
-    var dialogTab by remember { mutableIntStateOf(0) }
+    var dialogStart by remember { mutableStateOf(ManageStart.ADD_PEOPLE) }
     var groupMenuOpen by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    var groupButtonWidth by remember { mutableStateOf(0.dp) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var participants by remember {
@@ -154,7 +171,7 @@ fun AddSplitBillScreen(
     }
 
     // Pick a saved group from the dropdown: you + that group's members become the participants
-    fun selectGroup(groupId: String, groupName: String) {
+    fun selectGroup(groupId: String, groupName: String, announce: Boolean = true) {
         scope.launch {
             viewModel.loadGroupMembers(groupId).onSuccess { saved ->
                 val people = saved
@@ -174,7 +191,8 @@ fun AddSplitBillScreen(
                     )
                 }
                 selectedGroup = groupName
-                Toast.makeText(context, "Group selected", Toast.LENGTH_SHORT).show()
+                selectedGroupId = groupId
+                if (announce) Toast.makeText(context, "Group selected", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -184,6 +202,25 @@ fun AddSplitBillScreen(
     val sstAmount = subtotal * (sstPercent.toDoubleOrNull() ?: 0.0) / 100
     val serviceChargeAmount = subtotal * (serviceChargePercent.toDoubleOrNull() ?: 0.0) / 100
     val totalAmount = subtotal + sstAmount + serviceChargeAmount
+
+    // Spread SST + service charge proportionally across every share
+    val taxFactor = if (subtotal > 0) totalAmount / subtotal else 1.0
+
+    // What each person has to pay (their items + their part of SST / service charge)
+    val shareByMember: Map<String, Double> = run {
+        val result = mutableMapOf<String, Double>()
+        expenseItems.forEach { st ->
+            val ids = st.assignedMemberIds
+            if (ids.isEmpty()) return@forEach
+            val itemTotal = st.item.amount * st.item.quantity
+            ids.forEach { id ->
+                val pct = if (st.splitMode == "equal") 100.0 / ids.size else (st.percentages[id] ?: 0.0)
+                result[id] = (result[id] ?: 0.0) + itemTotal * pct / 100.0 * taxFactor
+            }
+        }
+        result
+    }
+    val unassignedAmount = totalAmount - shareByMember.values.sum()
 
     val canCreate = billTitle.isNotBlank() &&
             participants.size >= 2 &&
@@ -202,7 +239,7 @@ fun AddSplitBillScreen(
             splitBillId = UUID.randomUUID().toString(),
             title = billTitle,
             totalAmount = totalAmount,
-            creatorId = userId,
+            userId = userId,
             billDate = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd")),
             status = "ACTIVE",
             participantCount = participants.size
@@ -226,9 +263,6 @@ fun AddSplitBillScreen(
 
         // The creator paid, so they are the payer (the ViewModel's owe/owed maths needs this)
         val items = expenseItems.map { it.item.copy(splitBillId = "", payerId = myMemberId) }
-
-        // Spread SST + service charge proportionally across every share
-        val taxFactor = if (subtotal > 0) totalAmount / subtotal else 1.0
 
         val allocations = mutableListOf<SplitAllocation>()
         expenseItems.forEach { state ->
@@ -347,13 +381,26 @@ fun AddSplitBillScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("Participants", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            TextButton(onClick = { dialogTab = 0; showManageDialog = true }) {
-                                Text("Manage", color = MoneeAmber, fontWeight = FontWeight.SemiBold)
+                            TextButton(onClick = {
+                                dialogStart = ManageStart.ADD_PEOPLE
+                                showManageDialog = true
+                            }) {
+                                Text(
+                                    "Manage",
+                                    color = MoneeAmber,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    maxLines = 1
+                                )
                             }
                         }
 
-                        // Saved groups: pick one from the dropdown
-                        Box {
+                        // Saved groups: pick one from the dropdown (same width as the button)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onSizeChanged { groupButtonWidth = with(density) { it.width.toDp() } }
+                        ) {
                             OutlinedButton(
                                 onClick = { groupMenuOpen = true },
                                 modifier = Modifier.fillMaxWidth(),
@@ -366,6 +413,7 @@ fun AddSplitBillScreen(
                             DropdownMenu(
                                 expanded = groupMenuOpen,
                                 onDismissRequest = { groupMenuOpen = false },
+                                modifier = if (groupButtonWidth > 0.dp) Modifier.width(groupButtonWidth) else Modifier,
                                 containerColor = MoneeCream
                             ) {
                                 when {
@@ -384,13 +432,17 @@ fun AddSplitBillScreen(
                                             text = {
                                                 Text(
                                                     group.name,
-                                                    fontWeight = if (group.name == selectedGroup) FontWeight.SemiBold else FontWeight.Normal
+                                                    fontWeight = if (group.groupId == selectedGroupId) FontWeight.SemiBold else FontWeight.Normal
                                                 )
                                             },
                                             trailingIcon = {
                                                 IconButton(
                                                     onClick = {
                                                         viewModel.deleteGroup(group.groupId)
+                                                        if (group.groupId == selectedGroupId) {
+                                                            selectedGroupId = ""
+                                                            selectedGroup = ""
+                                                        }
                                                         Toast.makeText(context, "Group deleted", Toast.LENGTH_SHORT).show()
                                                     },
                                                     modifier = Modifier.size(28.dp)
@@ -406,11 +458,12 @@ fun AddSplitBillScreen(
                                     }
                                 }
                                 HorizontalDivider(color = MoneeBorder)
+                                // Creating a group starts here, from the dropdown
                                 DropdownMenuItem(
                                     text = { Text("+ Create new group", color = MoneeAmber, fontWeight = FontWeight.SemiBold) },
                                     onClick = {
                                         groupMenuOpen = false
-                                        dialogTab = 1
+                                        dialogStart = ManageStart.CREATE_GROUP
                                         showManageDialog = true
                                     }
                                 )
@@ -532,6 +585,60 @@ fun AddSplitBillScreen(
                     }
                 }
 
+                // Who pays what
+                if (expenseItems.isNotEmpty()) {
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = moneeCardColors(),
+                            border = BorderStroke(1.dp, MoneeBorder)
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text("Who pays what", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "Each person's share, including SST and service charge",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MoneeMuted
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                participants.forEach { p ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(p.name, fontWeight = FontWeight.Medium)
+                                        Text(
+                                            "RM %.2f".format(shareByMember[p.id] ?: 0.0),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MoneeInk
+                                        )
+                                    }
+                                }
+
+                                if (unassignedAmount > 0.005) {
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MoneeBorder)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text("Not assigned yet", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                                        Text(
+                                            "RM %.2f".format(unassignedAmount),
+                                            color = MaterialTheme.colorScheme.error,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 item {
                     MoneeGradientButton(
                         onClick = { createBill() },
@@ -561,19 +668,18 @@ fun AddSplitBillScreen(
             viewModel = viewModel,
             currentUserId = userId,
             currentParticipants = participants,
-            initialTab = dialogTab,
+            start = dialogStart,
             onDismiss = { showManageDialog = false },
+            // The dialog stays open after adding someone, so several people can be added in a row
             onAddUser = { user ->
                 if (participants.none { it.id == user.id || it.userId == user.id }) {
                     participants = participants + TempParticipant(id = user.id, name = user.name, isUser = true, userId = user.id)
                     Toast.makeText(context, "${user.name} added", Toast.LENGTH_SHORT).show()
                 }
-                showManageDialog = false
             },
             onAddNonUser = { name ->
                 participants = participants + TempParticipant(id = "n_${System.currentTimeMillis()}", name = name, isUser = false)
                 Toast.makeText(context, "$name added", Toast.LENGTH_SHORT).show()
-                showManageDialog = false
             },
             onRemoveParticipant = { id ->
                 if (id != "m_$userId") {
@@ -587,32 +693,109 @@ fun AddSplitBillScreen(
                         )
                     }
                 }
+            },
+            // The group in use was edited: reload its people so the bill matches
+            onGroupChanged = { groupId, name ->
+                if (groupId == selectedGroupId) selectGroup(groupId, name, announce = false)
             }
         )
     }
 }
 
 // ==========================================
-// MANAGE GROUP DIALOG
+// MANAGE DIALOG: add people / edit a group / create a group
 // ==========================================
 @Composable
 fun ManageGroupDialog(
     viewModel: SplitBillViewModel,
     currentUserId: String,
     currentParticipants: List<TempParticipant>,
+    start: ManageStart,
     onDismiss: () -> Unit,
     onAddUser: (UserResult) -> Unit,
     onAddNonUser: (String) -> Unit,
     onRemoveParticipant: (String) -> Unit,
-    initialTab: Int = 0
+    onGroupChanged: (groupId: String, groupName: String) -> Unit = { _, _ -> }
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    var tabIndex by remember { mutableIntStateOf(initialTab) }
-    var searchUserId by remember { mutableStateOf("") }
-    var newGroupName by remember { mutableStateOf("") }
-    var selectedMembersForGroup by remember { mutableStateOf(setOf<String>()) }
-    var nonUserName by remember { mutableStateOf("") }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    // Opened from "+ Create new group": New Group | Add People.  Otherwise: Add People | Edit Group.
+    val pages = if (start == ManageStart.CREATE_GROUP)
+        listOf(ManagePage.NEW_GROUP, ManagePage.ADD_PEOPLE)
+    else
+        listOf(ManagePage.ADD_PEOPLE, ManagePage.EDIT_GROUP)
+    var page by remember {
+        mutableStateOf(
+            when (start) {
+                ManageStart.ADD_PEOPLE -> ManagePage.ADD_PEOPLE
+                ManageStart.EDIT_GROUP -> ManagePage.EDIT_GROUP
+                ManageStart.CREATE_GROUP -> ManagePage.NEW_GROUP
+            }
+        )
+    }
+
+    // Add People page
+    var searchUserId by remember { mutableStateOf("") }
+    var nonUserName by remember { mutableStateOf("") }
+
+    // Members of every saved group, so we know everyone the user has added before
+    var groupMembers by remember { mutableStateOf<Map<String, List<GroupMember>>>(emptyMap()) }
+    LaunchedEffect(uiState.groups) {
+        val loaded = mutableMapOf<String, List<GroupMember>>()
+        uiState.groups.forEach { g ->
+            viewModel.loadGroupMembers(g.groupId).onSuccess { loaded[g.groupId] = it }
+        }
+        groupMembers = loaded
+    }
+
+    // Everyone added before = people in this bill + people from all saved groups (no duplicates)
+    val knownPeople: List<TempParticipant> = remember(currentParticipants, groupMembers) {
+        val result = LinkedHashMap<String, TempParticipant>()
+        currentParticipants
+            .filter { it.id != "m_$currentUserId" }
+            .forEach { result.putIfAbsent(personKey(it), it) }
+        groupMembers.values.flatten()
+            .filter { it.userId != currentUserId }
+            .forEach { m ->
+                val person = if (m.userId != null) TempParticipant(m.userId, m.name, true, m.userId)
+                else TempParticipant("n_${m.groupMemberId}", m.name, false)
+                result.putIfAbsent(personKey(person), person)
+            }
+        result.values.toList()
+    }
+
+    // New group form
+    var newName by remember { mutableStateOf("") }
+    var newSelected by remember { mutableStateOf(setOf<String>()) }
+
+    // Edit group page
+    var editingGroup by remember { mutableStateOf<ParticipantGroup?>(null) }
+    var editName by remember { mutableStateOf("") }
+    var editSelected by remember { mutableStateOf(setOf<String>()) }
+
+    var saving by remember { mutableStateOf(false) }
+
+    fun buildMembers(groupId: String, selected: Set<String>): List<GroupMember> =
+        knownPeople.filter { personKey(it) in selected }.map { p ->
+            GroupMember(
+                groupMemberId = UUID.randomUUID().toString(),
+                groupId = groupId,
+                userId = if (p.isUser) p.userId else null,
+                name = p.name
+            )
+        }
+
+    fun startEditing(group: ParticipantGroup) {
+        scope.launch {
+            val members = groupMembers[group.groupId]
+                ?: viewModel.loadGroupMembers(group.groupId).getOrNull().orEmpty()
+            editingGroup = group
+            editName = group.name
+            editSelected = members.filter { it.userId != currentUserId }.map { memberKey(it) }.toSet()
+        }
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -630,7 +813,7 @@ fun ManageGroupDialog(
                     .verticalScroll(rememberScrollState())
             ) {
                 Text(
-                    "Manage Participants & Groups",
+                    if (start == ManageStart.CREATE_GROUP) "Create Group" else "Add People / Edit Group",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MoneeInk
@@ -638,26 +821,33 @@ fun ManageGroupDialog(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 TabRow(
-                    selectedTabIndex = tabIndex,
+                    selectedTabIndex = pages.indexOf(page).coerceAtLeast(0),
                     containerColor = Color.Transparent,
                     contentColor = MoneeInk
                 ) {
-                    Tab(
-                        selected = tabIndex == 0, onClick = { tabIndex = 0 },
-                        selectedContentColor = MoneeInk, unselectedContentColor = MoneeMuted,
-                        text = { Text("Add People") }
-                    )
-                    Tab(
-                        selected = tabIndex == 1, onClick = { tabIndex = 1 },
-                        selectedContentColor = MoneeInk, unselectedContentColor = MoneeMuted,
-                        text = { Text("Create Group") }
-                    )
+                    pages.forEach { p ->
+                        Tab(
+                            selected = page == p,
+                            onClick = { page = p },
+                            selectedContentColor = MoneeInk,
+                            unselectedContentColor = MoneeMuted,
+                            text = {
+                                Text(
+                                    when (p) {
+                                        ManagePage.ADD_PEOPLE -> "Add People"
+                                        ManagePage.EDIT_GROUP -> "Edit Group"
+                                        ManagePage.NEW_GROUP -> "New Group"
+                                    }
+                                )
+                            }
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(16.dp))
 
-                when (tabIndex) {
-                    // ===== TAB 0: Search & Add User =====
-                    0 -> {
+                when (page) {
+                    // ===== Search & add a registered user, or add a guest =====
+                    ManagePage.ADD_PEOPLE -> {
                         Text("Search Registered User", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
                         Spacer(modifier = Modifier.height(8.dp))
 
@@ -773,99 +963,135 @@ fun ManageGroupDialog(
                         }
                     }
 
-                    // ===== TAB 1: Create & Save New Group =====
-                    1 -> {
-                        Text("Create New Group", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-                        Spacer(modifier = Modifier.height(8.dp))
+                    // ===== Edit a saved group: rename it, add or remove people =====
+                    ManagePage.EDIT_GROUP -> {
+                        val group = editingGroup
+                        if (group == null) {
+                            Text("Your Saved Groups", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                "Tap a group to change its name or people.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MoneeMuted
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
 
-                        OutlinedTextField(
-                            value = newGroupName,
-                            onValueChange = { newGroupName = it },
-                            label = { Text("Group Name") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            placeholder = { Text("e.g., Roommates, Dinner Friends") },
-                            colors = moneeFieldColors()
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
+                            when {
+                                uiState.isLoadingGroups -> Box(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                                    contentAlignment = Alignment.Center
+                                ) { CircularProgressIndicator(color = MoneeYellow) }
 
-                        Text("Select Members to Include:", style = MaterialTheme.typography.bodyMedium)
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        currentParticipants.forEach { member ->
-                            val selected = selectedMembersForGroup.contains(member.id)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        selectedMembersForGroup =
-                                            if (selected) selectedMembersForGroup - member.id
-                                            else selectedMembersForGroup + member.id
-                                    }
-                                    .padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Checkbox(
-                                    checked = selected,
-                                    onCheckedChange = {
-                                        selectedMembersForGroup =
-                                            if (it) selectedMembersForGroup + member.id
-                                            else selectedMembersForGroup - member.id
-                                    },
-                                    colors = CheckboxDefaults.colors(
-                                        checkedColor = MoneeYellow,
-                                        checkmarkColor = MoneeInk,
-                                        uncheckedColor = MoneeMuted
+                                uiState.groups.isEmpty() -> Box(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        "No saved groups yet.\nUse \"+ Create new group\" in the group dropdown.",
+                                        color = MoneeMuted,
+                                        textAlign = TextAlign.Center
                                     )
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(member.name)
-                                if (member.userId == currentUserId) {
-                                    Text(" (You)", color = MoneeAmber, style = MaterialTheme.typography.bodySmall)
+                                }
+
+                                else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    uiState.groups.forEach { g ->
+                                        val count = groupMembers[g.groupId]?.size
+                                        Card(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { startEditing(g) },
+                                            colors = moneeCardColors(),
+                                            border = BorderStroke(1.dp, MoneeBorder)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column {
+                                                    Text(g.name, fontWeight = FontWeight.SemiBold, color = MoneeInk)
+                                                    if (count != null) {
+                                                        Text(
+                                                            "$count ${if (count == 1) "person" else "people"} + you",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MoneeMuted
+                                                        )
+                                                    }
+                                                }
+                                                Text("Edit", color = MoneeAmber, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                    }
                                 }
                             }
-                        }
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        MoneeGradientButton(
-                            onClick = {
-                                if (newGroupName.isNotBlank() && selectedMembersForGroup.any { it != "m_$currentUserId" }) {
-                                    val newGroup = ParticipantGroup(
-                                        groupId = UUID.randomUUID().toString(),
-                                        userId = currentUserId,
-                                        name = newGroupName
-                                    )
-                                    // You are the group owner, so only the other people are stored
-                                    val membersToSave = currentParticipants
-                                        .filter { it.id in selectedMembersForGroup && it.userId != currentUserId }
-                                        .map {
-                                            GroupMember(
-                                                groupMemberId = UUID.randomUUID().toString(),
-                                                groupId = newGroup.groupId,
-                                                userId = if (it.isUser) it.userId else null,
-                                                name = it.name
-                                            )
-                                        }
-                                    viewModel.createGroup(
-                                        group = newGroup,
-                                        members = membersToSave,
+                        } else {
+                            TextButton(onClick = { editingGroup = null }) {
+                                Text("‹ All groups", color = MoneeAmber, fontWeight = FontWeight.SemiBold)
+                            }
+                            GroupForm(
+                                name = editName,
+                                onNameChange = { editName = it },
+                                people = knownPeople,
+                                selected = editSelected,
+                                onToggle = { key ->
+                                    editSelected = if (key in editSelected) editSelected - key else editSelected + key
+                                },
+                                saveLabel = "Save Changes",
+                                saving = saving,
+                                onSave = {
+                                    val updated = group.copy(name = editName.trim())
+                                    val members = buildMembers(group.groupId, editSelected)
+                                    saving = true
+                                    viewModel.updateGroup(
+                                        group = updated,
+                                        members = members,
                                         onSuccess = {
-                                            Toast.makeText(context, "Group saved", Toast.LENGTH_SHORT).show()
-                                            newGroupName = ""
-                                            selectedMembersForGroup = emptySet()
-                                            onDismiss()   // the new group now shows in the dropdown
-                                        }
+                                            saving = false
+                                            groupMembers = groupMembers + (group.groupId to members)
+                                            editingGroup = null
+                                            Toast.makeText(context, "Group updated", Toast.LENGTH_SHORT).show()
+                                            onGroupChanged(group.groupId, updated.name)
+                                        },
+                                        onError = { saving = false }
                                     )
                                 }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(44.dp),
-                            enabled = newGroupName.isNotBlank() && selectedMembersForGroup.any { it != "m_$currentUserId" }
-                        ) {
-                            Text("💾 Save Group", fontWeight = FontWeight.SemiBold)
+                            )
                         }
+                    }
+
+                    // ===== Create a new group (opened from the group dropdown) =====
+                    ManagePage.NEW_GROUP -> {
+                        GroupForm(
+                            name = newName,
+                            onNameChange = { newName = it },
+                            people = knownPeople,
+                            selected = newSelected,
+                            onToggle = { key ->
+                                newSelected = if (key in newSelected) newSelected - key else newSelected + key
+                            },
+                            saveLabel = "Save Group",
+                            saving = saving,
+                            onSave = {
+                                val newGroup = ParticipantGroup(
+                                    groupId = UUID.randomUUID().toString(),
+                                    userId = currentUserId,
+                                    name = newName.trim()
+                                )
+                                saving = true
+                                viewModel.createGroup(
+                                    group = newGroup,
+                                    members = buildMembers(newGroup.groupId, newSelected),
+                                    onSuccess = {
+                                        saving = false
+                                        Toast.makeText(context, "Group saved", Toast.LENGTH_SHORT).show()
+                                        newName = ""
+                                        newSelected = emptySet()
+                                        onDismiss()   // the new group now shows in the dropdown
+                                    },
+                                    onError = { saving = false }
+                                )
+                            }
+                        )
                     }
                 }
 
@@ -883,6 +1109,97 @@ fun ManageGroupDialog(
                 ) {
                     Text("Close")
                 }
+            }
+        }
+    }
+}
+
+// Name field + everyone you have added before, with ticks to add / remove them from the group
+@Composable
+private fun GroupForm(
+    name: String,
+    onNameChange: (String) -> Unit,
+    people: List<TempParticipant>,
+    selected: Set<String>,
+    onToggle: (String) -> Unit,
+    saveLabel: String,
+    saving: Boolean,
+    onSave: () -> Unit
+) {
+    val selectedCount = people.count { personKey(it) in selected }
+
+    Column {
+        OutlinedTextField(
+            value = name,
+            onValueChange = onNameChange,
+            label = { Text("Group Name") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text("e.g., Roommates, Dinner Friends") },
+            colors = moneeFieldColors()
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Text("People in this group", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+        Text(
+            "Everyone you've added before. Tick to add, untick to remove. You're always included.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MoneeMuted
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+
+        if (people.isEmpty()) {
+            Text(
+                "No people yet. Add people in the \"Add People\" tab first.",
+                color = MoneeMuted,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(vertical = 12.dp)
+            )
+        } else {
+            people.forEach { p ->
+                val key = personKey(p)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onToggle(key) }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = key in selected,
+                        onCheckedChange = { onToggle(key) },
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = MoneeYellow,
+                            checkmarkColor = MoneeInk,
+                            uncheckedColor = MoneeMuted
+                        )
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(p.name)
+                        if (!p.isUser) {
+                            Text("Guest", style = MaterialTheme.typography.bodySmall, color = MoneeMuted)
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Text("$selectedCount selected", style = MaterialTheme.typography.bodySmall, color = MoneeMuted)
+        Spacer(modifier = Modifier.height(12.dp))
+
+        MoneeGradientButton(
+            onClick = onSave,
+            enabled = name.isNotBlank() && selectedCount > 0 && !saving,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+        ) {
+            if (saving) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MoneeInk)
+            } else {
+                Text(saveLabel, fontWeight = FontWeight.SemiBold)
             }
         }
     }

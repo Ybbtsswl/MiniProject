@@ -151,11 +151,6 @@ class ExpenseViewModel : ViewModel() {
         }
     }
 
-    // ✅ SELECT expense
-    fun selectExpense(expense: Expense?) {
-        _uiState.value = _uiState.value.copy(selectedExpense = expense)
-    }
-
     // ✅ UPDATE expense
     fun updateExpense(expense: Expense, onComplete: (Boolean, String) -> Unit) {
         viewModelScope.launch {
@@ -195,11 +190,6 @@ class ExpenseViewModel : ViewModel() {
                     onComplete(false, it.message ?: "Failed to delete expense", false)
                 }
         }
-    }
-
-    // ✅ Clear error
-    fun clearError() {
-        _uiState.value = _uiState.value.copy(error = null)
     }
 
     // ✅ Refresh

@@ -52,6 +52,7 @@ sealed class Screen(val route: String) {
     }
     object Expense : Screen("expense")
     object AllExpenses : Screen("all_expenses")
+    object AllTransactions : Screen("all_transactions")
     object Budget : Screen("budget")
     object Savings : Screen("savings")
     object Reports : Screen("reports")
@@ -203,9 +204,9 @@ fun AppNavHost(
                 userId?.let { BudgetNotificationScheduler.scheduleDailyCheck(context, it) }
             }
             val requestedTab by
-                dashboardEntry.savedStateHandle
-                    .getStateFlow("dashboard_tab", 0)
-                    .collectAsState()
+            dashboardEntry.savedStateHandle
+                .getStateFlow("dashboard_tab", 0)
+                .collectAsState()
             val scope = rememberCoroutineScope()
             val signOut: () -> Unit = {
                 scope.launch {
@@ -241,6 +242,9 @@ fun AppNavHost(
                 },
                 onAddSplitBill = {
                     userId?.let { navController.navigate(Screen.AddSplitBill.createRoute(it)) }
+                },
+                onSeeAllTransactions = {
+                    navController.navigate(Screen.AllTransactions.route)
                 },
                 onBillClick = { billId ->
                     navController.navigate(Screen.SplitBillDetail.createRoute(billId))
@@ -299,6 +303,17 @@ fun AppNavHost(
             AllExpensesScreen(
                 userId = supabaseClient.auth.currentUserOrNull()?.id,
                 onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Screen.AllTransactions.route) {
+            val userId = supabaseClient.auth.currentUserOrNull()?.id
+            AllTransactionsScreen(
+                userId = userId,
+                onBack = { navController.popBackStack() },
+                onAddTransaction = {
+                    userId?.let { navController.navigate(Screen.AddTransaction.createRoute(it)) }
+                }
             )
         }
 

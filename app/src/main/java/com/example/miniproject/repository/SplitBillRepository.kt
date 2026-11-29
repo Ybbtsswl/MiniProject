@@ -22,29 +22,26 @@ import kotlinx.serialization.json.put
 class SplitBillRepository(
     private val supabase: io.github.jan.supabase.SupabaseClient = MySupabaseClient.instance
 ) {
-    // Supabase generates every primary key (default gen_random_uuid()).
-    // The UUIDs created in the UI are only temporary keys and are never sent to the database.
     private val json = Json { encodeDefaults = true }
 
-    // Serialize a row but drop its id column so Supabase generates it
+    private val insertJson = Json { encodeDefaults = true; explicitNulls = false }
+
+    private inline fun <reified T> rowWithoutId(row: T, vararg idKeys: String): JsonObject {
+        val full = insertJson.encodeToJsonElement(row).jsonObject
+        return JsonObject(full.filterKeys { it !in idKeys })
+    }
+
     private inline fun <reified T> noId(value: T, idColumn: String): JsonObject =
         JsonObject(json.encodeToJsonElement(value).jsonObject.filterKeys { it != idColumn })
-
-    // ==========================================
-    // SPLIT BILL — CRUD
-    // ==========================================
     suspend fun getSplitBillsForUser(userId: String): Result<List<SplitBill>> =
         withContext(Dispatchers.IO) {
             try {
-                // Bills you created ...
                 val own = supabase.postgrest["split_bills"]
                     .select {
                         filter { eq("user_id", userId) }
                     }
                     .decodeList<SplitBill>()
 
-                // ... plus bills where you are a participant (a split_members row with your user id).
-                // If this second lookup fails, still show your own bills.
                 val shared = try {
                     val billIds = supabase.postgrest["split_members"]
                         .select { filter { eq("user_id", userId) } }
@@ -351,6 +348,44 @@ class SplitBillRepository(
             } catch (e: Exception) {
                 android.util.Log.e("SplitBillRepo", "createGroupWithMembers failed", e)
                 groupId?.let { deleteGroup(it) }
+                Result.failure(e)
+            }
+        }
+
+    suspend fun updateGroupWithMembers(
+        group: ParticipantGroup,
+        members: List<GroupMember>
+    ): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            try {
+                val previous = supabase.postgrest["participant_group_members"]
+                    .select { filter { eq("group_id", group.groupId) } }
+                    .decodeList<GroupMember>()
+
+                supabase.postgrest["participant_group"]
+                    .update(mapOf("name" to group.name)) {
+                        filter { eq("group_id", group.groupId) }
+                    }
+
+                supabase.postgrest["participant_group_members"]
+                    .delete { filter { eq("group_id", group.groupId) } }
+
+                try {
+                    if (members.isNotEmpty()) {
+                        supabase.postgrest["participant_group_members"]
+                            .insert(members.map {
+                                rowWithoutId(it.copy(groupId = group.groupId), "group_member_id")
+                            })
+                    }
+                } catch (e: Exception) {
+                    if (previous.isNotEmpty()) {
+                        supabase.postgrest["participant_group_members"].insert(previous)
+                    }
+                    throw e
+                }
+                Result.success(Unit)
+            } catch (e: Exception) {
+                android.util.Log.e("SplitBillRepo", "updateGroupWithMembers failed", e)
                 Result.failure(e)
             }
         }

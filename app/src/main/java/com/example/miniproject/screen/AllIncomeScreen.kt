@@ -11,8 +11,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,10 +35,16 @@ import com.example.miniproject.ui.theme.MoneeBorder
 import com.example.miniproject.ui.theme.MoneeInk
 import com.example.miniproject.ui.theme.MoneeMuted
 import com.example.miniproject.ui.theme.MoneeSurface
+import com.example.miniproject.ui.theme.MoneeAmber
+import com.example.miniproject.ui.theme.MoneeYellow
 import com.example.miniproject.ui.theme.moneeBackground
+import com.example.miniproject.ui.theme.moneeFieldColors
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.time.ZoneOffset
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 @Composable
@@ -47,6 +57,9 @@ fun AllIncomeScreen(
     var incomes by remember { mutableStateOf<List<Income>>(emptyList()) }
     var categories by remember { mutableStateOf<List<IncomeCategory>>(emptyList()) }
     var selectedMonth by remember(initialMonth) { mutableStateOf(initialMonth) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var fromDate by rememberSaveable { mutableStateOf<String?>(null) }
+    var toDate by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedIncome by remember { mutableStateOf<Income?>(null) }
     var editingIncome by remember { mutableStateOf<Income?>(null) }
     val repository = remember { IncomeRepository() }
@@ -67,7 +80,21 @@ fun AllIncomeScreen(
     val categoryIcon: (Income) -> String = { income ->
         categories.firstOrNull { it.incomeCategoryId == income.categoryId }?.icon ?: "💰"
     }
-    val monthIncomes = incomes.filter { it.incomeDate.startsWith(selectedMonth) }
+    val monthIncomes = remember(incomes, query, fromDate, toDate, selectedMonth, categories) {
+        val q = query.trim()
+        incomes.filter { income ->
+            val day = income.incomeDate.take(10)
+            val inPeriod = (fromDate == null || day >= fromDate!!) &&
+                (toDate == null || day <= toDate!!)
+            val inMonth = fromDate != null || toDate != null || day.startsWith(selectedMonth)
+            val matchesText = q.isEmpty() ||
+                income.description.contains(q, ignoreCase = true) ||
+                income.incomeDate.contains(q) ||
+                String.format(Locale.US, "%.2f", income.amount).contains(q) ||
+                categoryName(income).contains(q, ignoreCase = true)
+            inMonth && inPeriod && matchesText
+        }.sortedByDescending { it.incomeDate }
+    }
     val displayMonth = runCatching {
         LocalDate.parse("$selectedMonth-01")
             .format(DateTimeFormatter.ofPattern("MMMM yyyy"))
@@ -108,13 +135,57 @@ fun AllIncomeScreen(
             }
 
             Spacer(Modifier.height(18.dp))
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Search description, category, date or amount") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MoneeMuted) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear search", tint = MoneeMuted)
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = moneeFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            IncomePeriodFilter(
+                from = fromDate,
+                to = toDate,
+                onFromChange = { picked ->
+                    fromDate = picked
+                    if (toDate != null && picked > toDate!!) toDate = picked
+                },
+                onToChange = { picked ->
+                    toDate = picked
+                    if (fromDate != null && picked < fromDate!!) fromDate = picked
+                },
+                onClear = { fromDate = null; toDate = null }
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "${monthIncomes.size} record${if (monthIncomes.size == 1) "" else "s"} · ${formatIncomeAmount(monthIncomes.sumOf { it.amount })}",
+                fontSize = 12.sp,
+                color = MoneeMuted
+            )
+            Spacer(Modifier.height(8.dp))
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
                 if (monthIncomes.isEmpty()) {
-                    item { Text("No income records for this month", color = MoneeMuted, modifier = Modifier.padding(vertical = 40.dp)) }
+                    item {
+                        Text(
+                            if (query.isNotBlank()) "No income matches \"${query.trim()}\"" else "No income records for this period",
+                            color = MoneeMuted,
+                            modifier = Modifier.padding(vertical = 40.dp)
+                        )
+                    }
                 } else {
                     grouped.forEach { (date, dateIncomes) ->
                         item {
@@ -179,6 +250,105 @@ fun AllIncomeScreen(
                         }
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun IncomePeriodFilter(
+    from: String?,
+    to: String?,
+    onFromChange: (String) -> Unit,
+    onToChange: (String) -> Unit,
+    onClear: () -> Unit
+) {
+    var picking by remember { mutableStateOf(0) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IncomePeriodDateButton("From", from, { picking = 1 }, Modifier.weight(1f))
+            IncomePeriodDateButton("To", to, { picking = 2 }, Modifier.weight(1f))
+        }
+        if (from != null || to != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onClear) {
+                    Text("Clear period", color = MoneeAmber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+    if (picking != 0) {
+        IncomePeriodDatePicker(
+            initial = if (picking == 1) from else to,
+            onPick = { date ->
+                if (picking == 1) onFromChange(date) else onToChange(date)
+                picking = 0
+            },
+            onDismiss = { picking = 0 }
+        )
+    }
+}
+
+@Composable
+private fun IncomePeriodDateButton(
+    label: String,
+    value: String?,
+    onClick: () -> Unit,
+    modifier: Modifier
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.height(48.dp),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, MoneeBorder),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MoneeInk)
+    ) {
+        Icon(Icons.Default.DateRange, contentDescription = null, tint = MoneeAmber, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            value?.let { "$label: $it" } ?: label,
+            fontSize = 13.sp,
+            color = if (value == null) MoneeMuted else MoneeInk,
+            maxLines = 1
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun IncomePeriodDatePicker(
+    initial: String?,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val startDate = initial?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = startDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                state.selectedDateMillis?.let { millis ->
+                    onPick(Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate().toString())
+                } ?: onDismiss()
+            }) { Text("OK", fontWeight = FontWeight.SemiBold, color = MoneeAmber) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = MoneeMuted) } }
+    ) {
+        DatePicker(
+            state = state,
+            colors = DatePickerDefaults.colors(
+                selectedDayContainerColor = MoneeYellow,
+                selectedDayContentColor = MoneeInk,
+                todayDateBorderColor = MoneeYellow,
+                titleContentColor = MoneeInk,
+                headlineContentColor = MoneeInk
+            )
         )
     }
 }
