@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -32,10 +33,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.miniproject.data.Category
+import com.example.miniproject.SupabaseClient
+import com.example.miniproject.notification.BudgetNotificationScheduler
 import com.example.miniproject.screen.AddCategoryDialog
 import com.example.miniproject.screen.CategorySelector
 import com.example.miniproject.ui.theme.MoneeGradientButton
 import com.example.miniproject.viewmodel.ExpenseViewModel
+import io.github.jan.supabase.auth.auth
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.Locale
@@ -107,6 +111,7 @@ fun BudgetManagementScreen(
     onAddBudget: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var editingBudget by remember { mutableStateOf<Budget?>(null) }
     var deletingBudget by remember { mutableStateOf<Budget?>(null) }
     var detailsBudgetId by remember { mutableStateOf<String?>(null) }
@@ -431,7 +436,12 @@ fun BudgetManagementScreen(
                     scope.launch {
                         try {
                             vm.addExpenseToBudget(liveBudget.budgetId, amount, date, desc)
-                                .onSuccess { showMessage(it) }
+                                .onSuccess {
+                                    SupabaseClient.instance.auth.currentUserOrNull()?.id?.let { uid ->
+                                        BudgetNotificationScheduler.checkNow(context, uid)
+                                    }
+                                    showMessage(it)
+                                }
                                 .onFailure { showMessage(it.message ?: "Error adding expense") }
                         } catch (error: Exception) {
                             showMessage(error.message ?: "Unable to save changes.")

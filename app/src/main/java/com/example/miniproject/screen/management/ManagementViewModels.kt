@@ -487,7 +487,7 @@ class SavingsViewModel : ViewModel() {
             require(!LocalDate.parse(start).isAfter(LocalDate.parse(end))) {
                 "The deadline must be on or after the start date."
             }
-            groupRepository.createGroup(userId(), name.trim(), target, start, end).getOrThrow()
+            groupRepository.createGroup(name.trim(), target, start, end).getOrThrow()
             load()
             "Group challenge created."
         }

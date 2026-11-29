@@ -13,9 +13,9 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -25,24 +25,26 @@ import com.example.miniproject.SupabaseClient
 import com.example.miniproject.data.Budget
 import com.example.miniproject.repository.ExpenseRepository
 import io.github.jan.supabase.postgrest.from
-import java.time.Duration
 import java.time.LocalDate
-import java.time.ZonedDateTime
-import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
 private const val CHANNEL_ID = "budget_warning"
 private const val NOTIFICATION_ID = 8200
 private const val MORNING_WORK_NAME = "morning_budget_warning"
 private const val EVENING_WORK_NAME = "evening_budget_warning"
+private const val THRESHOLD_WORK_NAME = "budget_threshold_check"
 private const val USER_ID_KEY = "user_id"
-private const val ALERT_SLOT_KEY = "alert_slot"
 private const val NOTIFICATION_PREFS = "budget_notification_state"
-private const val LAST_NOTIFICATION_DATE = "last_notification_date"
+private const val THRESHOLD_KEY_PREFIX = "notified_threshold"
 
-data class BudgetWarning(val name: String, val percentage: Int, val exceeded: Boolean)
+data class BudgetWarning(
+    val budgetKey: String,
+    val name: String,
+    val percentage: Int,
+    val threshold: Int,
+)
 
-/** Checks Supabase once each morning and notifies when an active budget is at least 80% used. */
+/** Sends once at 80%, 90%, 100%, and every additional 10% threshold. */
 class BudgetAlertWorker(
     appContext: Context,
     workerParameters: WorkerParameters,
@@ -50,7 +52,6 @@ class BudgetAlertWorker(
 
     override suspend fun doWork(): Result {
         val userId = inputData.getString(USER_ID_KEY) ?: return Result.success()
-        val alertSlot = inputData.getString(ALERT_SLOT_KEY) ?: "daily"
 
         return runCatching {
                 val today = LocalDate.now()
@@ -61,6 +62,11 @@ class BudgetAlertWorker(
                         .decodeList<Budget>()
                 val expenses = ExpenseRepository().getExpenses(userId).getOrThrow()
 
+                val preferences =
+                    applicationContext.getSharedPreferences(
+                        NOTIFICATION_PREFS,
+                        Context.MODE_PRIVATE,
+                    )
                 val warnings =
                     budgets.mapNotNull { budget ->
                         val metadata =
@@ -89,23 +95,20 @@ class BudgetAlertWorker(
                             } else {
                                 0
                             }
-                        if (percentage < 80) null
-                        else BudgetWarning(name, percentage, percentage >= 100)
+                        val threshold = (percentage / 10) * 10
+                        val budgetKey =
+                            "${THRESHOLD_KEY_PREFIX}_${userId}_${budget.budgetId}_${budget.startDate}_${budget.endDate}"
+                        val lastThreshold = preferences.getInt(budgetKey, 70)
+                        if (threshold < 80 || threshold <= lastThreshold) null
+                        else BudgetWarning(budgetKey, name, percentage, threshold)
                     }
                         .sortedByDescending { it.percentage }
 
                 if (warnings.isNotEmpty() && canPostNotifications()) {
-                    val preferences =
-                        applicationContext.getSharedPreferences(
-                            NOTIFICATION_PREFS,
-                            Context.MODE_PRIVATE,
-                        )
-                    val preferenceKey = "${LAST_NOTIFICATION_DATE}_$alertSlot"
-                    val dateKey = "$userId:${today}:$alertSlot"
-                    if (preferences.getString(preferenceKey, null) != dateKey) {
-                        showNotification(warnings)
-                        preferences.edit().putString(preferenceKey, dateKey).apply()
-                    }
+                    showNotification(warnings)
+                    preferences.edit().apply {
+                        warnings.forEach { putInt(it.budgetKey, it.threshold) }
+                    }.apply()
                 }
             }
             .fold(
@@ -128,14 +131,14 @@ class BudgetAlertWorker(
         val title =
             when {
                 warnings.size > 1 -> "${warnings.size} budgets need attention"
-                highest.exceeded -> "Budget exceeded: ${highest.name}"
+                highest.threshold >= 100 -> "Budget exceeded: ${highest.name}"
                 else -> "Budget warning: ${highest.name}"
             }
         val message =
-            if (highest.exceeded) {
-                "You have used ${highest.percentage}% of this budget. Review your spending."
+            if (highest.threshold >= 100) {
+                "Your ${highest.name} budget reached ${highest.threshold}% usage. Review your spending."
             } else {
-                "You have used ${highest.percentage}% of this budget and are close to the limit."
+                "Your ${highest.name} budget reached ${highest.threshold}% usage and is close to the limit."
             }
 
         val openAppIntent = Intent(applicationContext, MainActivity::class.java)
@@ -176,45 +179,29 @@ object BudgetNotificationScheduler {
                     "Budget warnings",
                     NotificationManager.IMPORTANCE_DEFAULT,
                 ).apply {
-                    description = "Daily alerts when a budget is close to or over its limit"
+                    description = "Alerts at 80%, 90%, 100%, and each additional 10% usage"
                 }
             context.getSystemService(NotificationManager::class.java)
                 .createNotificationChannel(channel)
         }
     }
 
-    fun scheduleDailyCheck(context: Context, userId: String) {
-        scheduleCheck(context, userId, 8, 0, "morning", MORNING_WORK_NAME)
-        scheduleCheck(context, userId, 22, 30, "evening", EVENING_WORK_NAME)
-    }
-
-    private fun scheduleCheck(
-        context: Context,
-        userId: String,
-        hour: Int,
-        minute: Int,
-        alertSlot: String,
-        workName: String,
-    ) {
-        val now = ZonedDateTime.now()
-        var nextRun = now.toLocalDate().atTime(hour, minute).atZone(now.zone)
-        if (!nextRun.isAfter(now)) nextRun = nextRun.plusDays(1)
-        val initialDelayMillis = Duration.between(now, nextRun).toMillis()
-
+    fun checkNow(context: Context, userId: String) {
+        val workManager = WorkManager.getInstance(context)
+        // Remove the old morning/night schedules from previous app versions.
+        workManager.cancelUniqueWork(MORNING_WORK_NAME)
+        workManager.cancelUniqueWork(EVENING_WORK_NAME)
         val request =
-            PeriodicWorkRequestBuilder<BudgetAlertWorker>(24, TimeUnit.HOURS, 1, TimeUnit.HOURS)
-                .setInitialDelay(initialDelayMillis, TimeUnit.MILLISECONDS)
+            OneTimeWorkRequestBuilder<BudgetAlertWorker>()
                 .setConstraints(
                     Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
                 )
-                .setInputData(
-                    workDataOf(USER_ID_KEY to userId, ALERT_SLOT_KEY to alertSlot)
-                )
+                .setInputData(workDataOf(USER_ID_KEY to userId))
                 .build()
 
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            workName,
-            ExistingPeriodicWorkPolicy.UPDATE,
+        workManager.enqueueUniqueWork(
+            THRESHOLD_WORK_NAME,
+            ExistingWorkPolicy.REPLACE,
             request,
         )
     }

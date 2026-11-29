@@ -90,6 +90,46 @@ revoke all on function public.can_view_saving_group(uuid) from public;
 grant execute on function public.owns_saving_group(uuid) to authenticated;
 grant execute on function public.can_view_saving_group(uuid) to authenticated;
 
+-- Creates a group using the authenticated JWT owner instead of trusting a client-supplied ID.
+-- SECURITY DEFINER safely bypasses table RLS while auth.uid() guarantees ownership.
+create or replace function public.create_saving_group(
+    p_group_name text,
+    p_target_amount numeric,
+    p_start_date date,
+    p_deadline date
+)
+returns public.saving_groups
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    created_group public.saving_groups;
+begin
+    if auth.uid() is null then
+        raise exception 'Authentication is required';
+    end if;
+    if length(trim(p_group_name)) = 0 or p_target_amount <= 0 then
+        raise exception 'Enter a group name and positive target';
+    end if;
+    if p_deadline < p_start_date then
+        raise exception 'Deadline must be on or after the start date';
+    end if;
+
+    insert into public.saving_groups(
+        owner_id, group_name, target_amount, start_date, deadline
+    ) values (
+        auth.uid(), trim(p_group_name), p_target_amount, p_start_date, p_deadline
+    )
+    returning * into created_group;
+
+    return created_group;
+end;
+$$;
+
+revoke all on function public.create_saving_group(text, numeric, date, date) from public, anon;
+grant execute on function public.create_saving_group(text, numeric, date, date) to authenticated;
+
 -- A newly created challenge always includes its owner as its first member.
 create or replace function public.add_saving_group_owner()
 returns trigger

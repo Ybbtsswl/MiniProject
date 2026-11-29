@@ -31,6 +31,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.miniproject.data.Expense
 import com.example.miniproject.data.Income
 import com.example.miniproject.data.IncomeCategory
+import com.example.miniproject.notification.BudgetNotificationScheduler
 import com.example.miniproject.repository.IncomeRepository
 import com.example.miniproject.receipt.ReceiptData
 import com.example.miniproject.receipt.ReceiptScanButton
@@ -726,6 +727,7 @@ fun AddTransactionScreen(
                                 )
                                 viewModel.addExpense(newExpense) { success, message ->
                                     if (success) {
+                                        BudgetNotificationScheduler.checkNow(context, userId)
                                         Toast.makeText(context, "Expense saved", Toast.LENGTH_SHORT).show()
                                         onSaveSuccess()
                                     } else {

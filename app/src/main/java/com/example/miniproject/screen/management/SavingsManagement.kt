@@ -1525,18 +1525,18 @@ fun CreateGroupChallengeDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     MoneeDateField(
                         value = start,
                         onDateSelected = { start = it },
                         label = "Start Date",
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     MoneeDateField(
                         value = deadline,
                         onDateSelected = { deadline = it },
                         label = "Deadline",
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 Row(

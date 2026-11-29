@@ -3,6 +3,8 @@ package com.example.miniproject.repository
 import com.example.miniproject.SupabaseClient
 import com.example.miniproject.data.*
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.rpc
 import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -41,22 +43,26 @@ class SavingGroupRepository {
     }
 
     suspend fun createGroup(
-        ownerId: String,
         name: String,
         target: Double,
         start: String,
         deadline: String,
     ): Result<SavingGroupRecord> = withContext(Dispatchers.IO) {
         runCatching {
-            supabase.from("saving_groups").insert(
-                buildJsonObject {
-                    put("owner_id", ownerId)
-                    put("group_name", name)
-                    put("target_amount", target)
-                    put("start_date", start)
-                    put("deadline", deadline)
-                }
-            ) { select() }.decodeSingle<SavingGroupRecord>()
+            // The database function derives the owner from auth.uid(). This prevents a stale or
+            // mismatched client owner ID from being rejected by the saving_groups RLS policy.
+            supabase.postgrest
+                .rpc(
+                    "create_saving_group",
+                    parameters =
+                        buildJsonObject {
+                            put("p_group_name", name)
+                            put("p_target_amount", target)
+                            put("p_start_date", start)
+                            put("p_deadline", deadline)
+                        },
+                )
+                .decodeSingle<SavingGroupRecord>()
         }
     }
 
