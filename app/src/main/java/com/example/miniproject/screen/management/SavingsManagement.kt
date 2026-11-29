@@ -242,9 +242,9 @@ fun SavingsManagementScreen(
                                 .background(
                                     Brush.linearGradient(
                                         listOf(
-                                            MoneeColors.BrandSoft,
-                                            MoneeColors.BrandYellow,
-                                            MoneeColors.BrandGold,
+                                            MoneeColors.HeroStart,
+                                            MoneeColors.HeroMiddle,
+                                            MoneeColors.HeroEnd,
                                         )
                                     )
                                 )
@@ -406,7 +406,7 @@ fun SavingsManagementScreen(
                                             colors =
                                                 ButtonDefaults.buttonColors(
                                                     containerColor = MoneeColors.BrandYellow,
-                                                    contentColor = MoneeColors.InkDark,
+                                                    contentColor = Color(0xFF202020),
                                                 ),
                                         ) {
                                             Text(
@@ -439,7 +439,7 @@ fun SavingsManagementScreen(
                                 colors =
                                     ButtonDefaults.buttonColors(
                                         containerColor = MoneeColors.BrandYellow,
-                                        contentColor = MoneeColors.InkDark,
+                                        contentColor = Color(0xFF202020),
                                     ),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                 modifier = Modifier.height(34.dp),
@@ -878,9 +878,9 @@ fun GroupChallengeDetailContent(
                         .background(
                             Brush.linearGradient(
                                 listOf(
-                                    MoneeColors.BrandSoft,
-                                    MoneeColors.BrandYellow,
-                                    MoneeColors.BrandGold,
+                                    MoneeColors.HeroStart,
+                                    MoneeColors.HeroMiddle,
+                                    MoneeColors.HeroEnd,
                                 )
                             )
                         )
@@ -971,7 +971,7 @@ fun GroupChallengeDetailContent(
                     colors =
                         ButtonDefaults.buttonColors(
                             containerColor = MoneeColors.BrandYellow,
-                            contentColor = MoneeColors.InkDark,
+                            contentColor = Color(0xFF202020),
                         ),
                 ) {
                     Icon(
@@ -1112,36 +1112,28 @@ fun AddSavingsGoalScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            OutlinedTextField(
+            MoneeDateField(
                 value = startDate,
-                onValueChange = {
+                onDateSelected = {
                     startDate = it
                     startDateError = null
                     deadlineError = null
                 },
-                label = { Text("Start date") },
-                placeholder = { Text("YYYY-MM-DD") },
+                label = "Start date",
                 isError = startDateError != null,
-                supportingText = {
-                    Text(startDateError ?: "Use YYYY-MM-DD")
-                },
-                singleLine = true,
+                supportingText = startDateError ?: "Tap to select",
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            OutlinedTextField(
+            MoneeDateField(
                 value = deadline,
-                onValueChange = {
+                onDateSelected = {
                     deadline = it
                     deadlineError = null
                 },
-                label = { Text("Deadline") },
-                placeholder = { Text("YYYY-MM-DD") },
+                label = "Deadline",
                 isError = deadlineError != null,
-                supportingText = {
-                    Text(deadlineError ?: "Use YYYY-MM-DD")
-                },
-                singleLine = true,
+                supportingText = deadlineError ?: "Tap to select",
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -1271,19 +1263,17 @@ fun SavingsGoalFormDialog(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (initial == null) {
-                        OutlinedTextField(
+                        MoneeDateField(
                             value = startDate,
-                            onValueChange = { startDate = it },
-                            label = { Text("Start Date") },
-                            singleLine = true,
+                            onDateSelected = { startDate = it },
+                            label = "Start Date",
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    OutlinedTextField(
+                    MoneeDateField(
                         value = deadline,
-                        onValueChange = { deadline = it },
-                        label = { Text("Deadline *") },
-                        singleLine = true,
+                        onDateSelected = { deadline = it },
+                        label = "Deadline *",
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -1313,7 +1303,7 @@ fun SavingsGoalFormDialog(
                         colors =
                             ButtonDefaults.buttonColors(
                                 containerColor = MoneeColors.BrandYellow,
-                                contentColor = MoneeColors.InkDark,
+                                contentColor = Color(0xFF202020),
                             ),
                     ) {
                         Text(confirmText, fontWeight = FontWeight.Bold)
@@ -1446,11 +1436,10 @@ fun SavingsGoalDetailsDialog(
                                     singleLine = true,
                                     modifier = Modifier.weight(1f),
                                 )
-                                OutlinedTextField(
+                                MoneeDateField(
                                     value = date,
-                                    onValueChange = { date = it },
-                                    label = { Text("Date") },
-                                    singleLine = true,
+                                    onDateSelected = { date = it },
+                                    label = "Date",
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -1464,7 +1453,7 @@ fun SavingsGoalDetailsDialog(
                                 colors =
                                     ButtonDefaults.buttonColors(
                                         containerColor = MoneeColors.BrandYellow,
-                                        contentColor = MoneeColors.InkDark,
+                                        contentColor = Color(0xFF202020),
                                     ),
                             ) {
                                 Text("Add Contribution", fontWeight = FontWeight.Bold)
@@ -1537,18 +1526,16 @@ fun CreateGroupChallengeDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    MoneeDateField(
                         value = start,
-                        onValueChange = { start = it },
-                        label = { Text("Start Date") },
-                        singleLine = true,
+                        onDateSelected = { start = it },
+                        label = "Start Date",
                         modifier = Modifier.weight(1f),
                     )
-                    OutlinedTextField(
+                    MoneeDateField(
                         value = deadline,
-                        onValueChange = { deadline = it },
-                        label = { Text("Deadline") },
-                        singleLine = true,
+                        onDateSelected = { deadline = it },
+                        label = "Deadline",
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -1567,7 +1554,7 @@ fun CreateGroupChallengeDialog(
                         colors =
                             ButtonDefaults.buttonColors(
                                 containerColor = MoneeColors.BrandYellow,
-                                contentColor = MoneeColors.InkDark,
+                                contentColor = Color(0xFF202020),
                             ),
                     ) {
                         Text("Create", fontWeight = FontWeight.Bold)
@@ -1687,7 +1674,7 @@ fun InviteFriendsDialog(
                                             colors =
                                                 ButtonDefaults.buttonColors(
                                                     containerColor = MoneeColors.BrandYellow,
-                                                    contentColor = MoneeColors.InkDark,
+                                                    contentColor = Color(0xFF202020),
                                                 ),
                                         ) {
                                             Text(
@@ -1742,7 +1729,7 @@ fun GroupContributionDialog(
                         colors =
                             ButtonDefaults.buttonColors(
                                 containerColor = MoneeColors.BrandYellow,
-                                contentColor = MoneeColors.InkDark,
+                                contentColor = Color(0xFF202020),
                             ),
                     ) {
                         Text("Contribute", fontWeight = FontWeight.Bold)

@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -108,6 +109,7 @@ fun AnalyticsReportsScreen(
     budgets: List<Budget>,
     savingsGoals: List<SavingGoal>,
     showMessage: (String) -> Unit,
+    onViewAllCategories: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -142,7 +144,6 @@ fun AnalyticsReportsScreen(
     val overCats = remember(data) { data.categories.filter { it.actual > it.budget } }
     val savingsRate = if (data.income > 0) (data.savings / data.income) * 100.0 else 0.0
 
-    var monthMenuExpanded by remember { mutableStateOf(false) }
     var showGeneratedReportModal by remember { mutableStateOf(false) }
     var pdfExportedBanner by remember { mutableStateOf<String?>(null) }
 
@@ -150,7 +151,7 @@ fun AnalyticsReportsScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
                 Surface(
@@ -195,61 +196,22 @@ fun AnalyticsReportsScreen(
                             }
                         }
 
-                        Box {
-                            val monthLabel = "Month: ${vm.selectedMonth}"
-                            OutlinedTextField(
-                                value = monthLabel,
-                                onValueChange = {},
-                                readOnly = true,
-                                trailingIcon = {
-                                    IconButton(onClick = { monthMenuExpanded = true }) {
-                                        Icon(
-                                            Icons.Default.KeyboardArrowDown,
-                                            contentDescription = null,
-                                        )
-                                    }
-                                },
-                                modifier =
-                                    Modifier.fillMaxWidth().clickable { monthMenuExpanded = true },
-                            )
-                            DropdownMenu(
-                                expanded = monthMenuExpanded,
-                                onDismissRequest = { monthMenuExpanded = false },
-                            ) {
-                                (0L..11L)
-                                    .map {
-                                        java.time.YearMonth.now().minusMonths(it).let { month ->
-                                            month.toString() to month.toString()
-                                        }
-                                    }
-                                    .forEach { (code, title) ->
-                                        DropdownMenuItem(
-                                            text = { Text("Month: $title") },
-                                            onClick = {
-                                                vm.updateMonthSelection(code)
-                                                monthMenuExpanded = false
-                                            },
-                                        )
-                                    }
-                            }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MoneeDateField(
                                 value = vm.reportStartDate,
-                                onValueChange = { vm.updateCustomDateRange(it, vm.reportEndDate) },
-                                label = { Text("Start Date") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
+                                onDateSelected = {
+                                    vm.updateCustomDateRange(it, vm.reportEndDate)
+                                },
+                                label = "Start Date",
+                                modifier = Modifier.fillMaxWidth(),
                             )
-                            OutlinedTextField(
+                            MoneeDateField(
                                 value = vm.reportEndDate,
-                                onValueChange = {
+                                onDateSelected = {
                                     vm.updateCustomDateRange(vm.reportStartDate, it)
                                 },
-                                label = { Text("End Date") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
+                                label = "End Date",
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
 
@@ -275,7 +237,7 @@ fun AnalyticsReportsScreen(
                             colors =
                                 ButtonDefaults.buttonColors(
                                     containerColor = MoneeColors.BrandYellow,
-                                    contentColor = MoneeColors.InkDark,
+                                    contentColor = Color(0xFF202020),
                                 ),
                         ) {
                             Text("Generate Report", fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -325,35 +287,64 @@ fun AnalyticsReportsScreen(
                     border = BorderStroke(1.dp, MoneeColors.Slate100),
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
                                 Text(
                                     "Expense Distribution by Category",
-                                    fontSize = 13.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MoneeColors.InkDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                TextButton(
+                                    onClick = onViewAllCategories,
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                ) {
+                                    Text(
+                                        "View all",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MoneeColors.BrandDarkGold,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
                                 Text(
                                     "Highest: ${topCat.category} (${formatRM(topCat.actual)})",
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     color = MoneeColors.Slate400,
-                                )
-                            }
-                            Surface(color = MoneeColors.WarningBg, shape = RoundedCornerShape(50)) {
-                                Text(
-                                    "${data.changePct} vs prev",
-                                    fontSize = 8.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MoneeColors.WarningText,
                                     maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                Surface(
+                                    color = MoneeColors.WarningBg,
+                                    shape = RoundedCornerShape(50),
+                                ) {
+                                    Text(
+                                        "${data.changePct} vs prev",
+                                        fontSize = 7.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MoneeColors.WarningText,
+                                        maxLines = 1,
+                                        modifier =
+                                            Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                    )
+                                }
                             }
                         }
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(10.dp))
                         ComposeDonutChart(categories = data.categories)
                     }
                 }
@@ -648,9 +639,9 @@ fun GeneratedReportPopupModal(
                                 .background(
                                     Brush.linearGradient(
                                         listOf(
-                                            MoneeColors.BrandSoft,
-                                            MoneeColors.BrandYellow,
-                                            MoneeColors.BrandGold,
+                                            MoneeColors.HeroStart,
+                                            MoneeColors.HeroMiddle,
+                                            MoneeColors.HeroEnd,
                                         )
                                     )
                                 )
@@ -798,8 +789,7 @@ fun GeneratedReportPopupModal(
                                             Modifier.fillMaxWidth()
                                                 .height(5.dp)
                                                 .clip(RoundedCornerShape(50)),
-                                        color =
-                                            CategoryColorsMap[c.category] ?: MoneeColors.BrandGold,
+                                        color = reportCategoryColor(c.category),
                                         trackColor = MoneeColors.Slate100,
                                     )
                                 }
@@ -871,7 +861,7 @@ fun GeneratedReportPopupModal(
                         colors =
                             ButtonDefaults.buttonColors(
                                 containerColor = MoneeColors.BrandYellow,
-                                contentColor = MoneeColors.InkDark,
+                                contentColor = Color(0xFF202020),
                             ),
                     ) {
                         Icon(
@@ -888,6 +878,129 @@ fun GeneratedReportPopupModal(
     }
 }
 
+/** Full-page category breakdown opened from the report summary card. */
+@Composable
+fun CategoryInsightsScreen(vm: FinancialReportViewModel, budgets: List<Budget>) {
+    val data = vm.getAnalyticsDataset(budgets)
+    val categories = remember(data) { data.categories.sortedByDescending { it.actual } }
+    val total = categories.sumOf { it.actual }
+    val topCategory = categories.firstOrNull()
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Surface(
+                color = MoneeColors.BrandLight,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MoneeColors.BrandSoft),
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        "Spending insight",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MoneeColors.BrandDarkGold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (topCategory == null || total <= 0.0) {
+                            "No category spending was recorded for this report period."
+                        } else {
+                            val topPercentage = ((topCategory.actual / total) * 100).toInt()
+                            "${topCategory.category} is your highest category at $topPercentage% " +
+                                "(${formatRM(topCategory.actual)})."
+                        },
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = MoneeColors.Slate700,
+                    )
+                }
+            }
+        }
+
+        item {
+            Text(
+                "All categories",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = MoneeColors.InkDark,
+            )
+        }
+
+        if (categories.isEmpty()) {
+            item {
+                Text(
+                    "No categories available.",
+                    fontSize = 12.sp,
+                    color = MoneeColors.Slate500,
+                )
+            }
+        } else {
+            items(categories.size) { index ->
+                val category = categories[index]
+                val percentage =
+                    if (total > 0.0) ((category.actual / total) * 100.0).coerceIn(0.0, 100.0)
+                    else 0.0
+                val categoryColor = reportCategoryColor(category.category)
+
+                Surface(
+                    color = MoneeColors.CardWhite,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MoneeColors.Slate100),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier =
+                                    Modifier.size(10.dp).clip(CircleShape)
+                                        .background(categoryColor)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                category.category,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MoneeColors.InkDark,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                "${percentage.toInt()}%",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MoneeColors.InkDark,
+                            )
+                        }
+                        Spacer(Modifier.height(7.dp))
+                        LinearProgressIndicator(
+                            progress = { (percentage / 100.0).toFloat() },
+                            color = categoryColor,
+                            trackColor = MoneeColors.Slate100,
+                            modifier =
+                                Modifier.fillMaxWidth().height(6.dp)
+                                    .clip(RoundedCornerShape(50)),
+                        )
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            formatRM(category.actual),
+                            fontSize = 10.sp,
+                            color = MoneeColors.Slate500,
+                            modifier = Modifier.align(Alignment.End),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 // ============================================================================
 // 4. COMPOSE CANVAS CHARTS
 // ============================================================================
@@ -897,15 +1010,15 @@ fun ComposeDonutChart(categories: List<CategoryComparison>) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Canvas(modifier = Modifier.size(130.dp)) {
+        Canvas(modifier = Modifier.size(108.dp)) {
             var startAngle = -90f
-            val strokeWidth = 28.dp.toPx()
+            val strokeWidth = 23.dp.toPx()
             categories.forEach { c ->
                 val sweep = ((c.actual / total) * 360.0).toFloat()
                 drawArc(
-                    color = CategoryColorsMap[c.category] ?: MoneeColors.BrandGold,
+                    color = reportCategoryColor(c.category),
                     startAngle = startAngle,
                     sweepAngle = sweep,
                     useCenter = false,
@@ -914,19 +1027,22 @@ fun ComposeDonutChart(categories: List<CategoryComparison>) {
                 startAngle += sweep
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(start = 6.dp).weight(1f),
+        ) {
             categories.forEach { c ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier =
                             Modifier.size(10.dp)
                                 .clip(CircleShape)
-                                .background(CategoryColorsMap[c.category] ?: MoneeColors.BrandGold)
+                                .background(reportCategoryColor(c.category))
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         c.category,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         color = MoneeColors.Slate700,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -934,7 +1050,7 @@ fun ComposeDonutChart(categories: List<CategoryComparison>) {
                     )
                     Text(
                         "${((c.actual / total) * 100).toInt()}%",
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = MoneeColors.InkDark,
                     )

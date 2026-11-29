@@ -2,4 +2,15 @@
 <resources>
 
     <style name="Theme.MiniProject" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!-- Full month-grid calendar used by Budget, Savings, and Reports. -->
+    <style name="MoneeDatePickerLight" parent="android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#E6BE00</item>
+        <item name="android:datePickerStyle">@android:style/Widget.Material.DatePicker</item>
+    </style>
+
+    <style name="MoneeDatePickerDark" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#FFF200</item>
+        <item name="android:datePickerStyle">@android:style/Widget.Material.DatePicker</item>
+    </style>
 </resources>

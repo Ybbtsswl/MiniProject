@@ -70,6 +70,7 @@ private fun FinanceManagementScreen(
     val isLoadingCategories by categoriesViewModel.isLoadingCategories.collectAsState()
     var showAddBudget by rememberSaveable { mutableStateOf(false) }
     var showAddGoal by rememberSaveable { mutableStateOf(false) }
+    var showCategoryInsights by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     val snackbar = remember { SnackbarHostState() }
@@ -108,7 +109,7 @@ private fun FinanceManagementScreen(
             containerColor = androidx.compose.ui.graphics.Color.Transparent,
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                if (initialTab == MoneeTab.ANALYTICS) {
+                if (initialTab == MoneeTab.ANALYTICS && !showCategoryInsights) {
                     DashboardBottomBar(
                         selectedTab = 1,
                         onTabSelected = { tab ->
@@ -135,6 +136,7 @@ private fun FinanceManagementScreen(
                             when {
                                 showAddBudget -> showAddBudget = false
                                 showAddGoal -> showAddGoal = false
+                                showCategoryInsights -> showCategoryInsights = false
                                 else -> onBack()
                             }
                         }
@@ -150,6 +152,7 @@ private fun FinanceManagementScreen(
                             when {
                                 showAddBudget -> "Add Budget"
                                 showAddGoal -> "Add Goal"
+                                showCategoryInsights -> "Category Insights"
                                 else ->
                                     when (initialTab) {
                                         MoneeTab.BUDGET -> "Budget Management"
@@ -201,12 +204,20 @@ private fun FinanceManagementScreen(
                             )
                         }
                     MoneeTab.ANALYTICS ->
-                        AnalyticsReportsScreen(
-                            reports,
-                            budget.budgets,
-                            savings.savingsGoals,
-                            message,
-                        )
+                        if (showCategoryInsights) {
+                            CategoryInsightsScreen(
+                                vm = reports,
+                                budgets = budget.budgets,
+                            )
+                        } else {
+                            AnalyticsReportsScreen(
+                                reports,
+                                budget.budgets,
+                                savings.savingsGoals,
+                                message,
+                                onViewAllCategories = { showCategoryInsights = true },
+                            )
+                        }
                 }
             }
         }

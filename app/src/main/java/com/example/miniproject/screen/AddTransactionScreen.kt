@@ -158,6 +158,7 @@ fun AddTransactionScreen(
                     text = "Add Transaction",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
+                    color = MoneeInk,
                     modifier = Modifier.align(Alignment.Center)
                 )
             }
@@ -270,7 +271,8 @@ fun AddTransactionScreen(
                 Text(
                     text = "Category",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    color = MoneeInk,
                 )
                 val selectedLabel = if (isExpense)
                     categories.find { it.categoryId == selectedCategoryId }?.name

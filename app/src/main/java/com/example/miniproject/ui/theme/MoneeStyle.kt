@@ -48,7 +48,10 @@ val MoneeScreenBrush: Brush
 // Hero cards (totals, summaries)
 val MoneeHeroBrush: Brush
     get() = Brush.linearGradient(
-        listOf(MoneeYellowSoft, if (MoneeThemeState.isDark) Color(0xFF6A5818) else Color(0xFFFFE27A))
+        listOf(
+            if (MoneeThemeState.isDark) Color(0xFF443C24) else Color(0xFFFFF9DF),
+            if (MoneeThemeState.isDark) Color(0xFF665526) else Color(0xFFFFE596),
+        )
     )
 
 // Primary buttons / selected chips

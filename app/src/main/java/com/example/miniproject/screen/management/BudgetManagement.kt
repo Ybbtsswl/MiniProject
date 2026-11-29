@@ -198,9 +198,9 @@ fun BudgetManagementScreen(
                             .background(
                                 Brush.linearGradient(
                                     listOf(
-                                        MoneeColors.BrandSoft,
-                                        MoneeColors.BrandYellow,
-                                        MoneeColors.BrandGold,
+                                        MoneeColors.HeroStart,
+                                        MoneeColors.HeroMiddle,
+                                        MoneeColors.HeroEnd,
                                     )
                                 )
                             )
@@ -599,15 +599,15 @@ fun BudgetCardItem(
                 IconButton(
                     onClick = onDelete,
                     modifier =
-                        Modifier.size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                        Modifier.size(26.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .background(MoneeColors.DangerBg),
                 ) {
                     Icon(
                         Icons.Default.Delete,
                         contentDescription = "Delete",
                         tint = MoneeColors.DangerRed,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(12.dp),
                     )
                 }
             }
@@ -729,29 +729,27 @@ fun AddBudgetScreen(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
+                MoneeDateField(
                     value = startDate,
-                    onValueChange = {
+                    onDateSelected = {
                         startDate = it
                         startDateError = null
                         endDateError = null
                     },
-                    label = { Text("Start date") },
+                    label = "Start date",
                     isError = startDateError != null,
-                    supportingText = { Text(startDateError ?: "YYYY-MM-DD") },
-                    singleLine = true,
+                    supportingText = startDateError ?: "Tap to select",
                     modifier = Modifier.weight(1f),
                 )
-                OutlinedTextField(
+                MoneeDateField(
                     value = endDate,
-                    onValueChange = {
+                    onDateSelected = {
                         endDate = it
                         endDateError = null
                     },
-                    label = { Text("End date") },
+                    label = "End date",
                     isError = endDateError != null,
-                    supportingText = { Text(endDateError ?: "YYYY-MM-DD") },
-                    singleLine = true,
+                    supportingText = endDateError ?: "Tap to select",
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -880,10 +878,18 @@ fun BudgetFormDialog(
     }
     var catExpanded by remember { mutableStateOf(false) }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(24.dp), color = MoneeColors.CardWhite) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MoneeColors.CardWhite,
+            modifier = Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.88f),
+        ) {
             Column(
-                modifier = Modifier.padding(20.dp).verticalScroll(rememberScrollState()),
+                modifier =
+                    Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
@@ -924,6 +930,10 @@ fun BudgetFormDialog(
                     DropdownMenu(
                         expanded = catExpanded,
                         onDismissRequest = { catExpanded = false },
+                        modifier =
+                            Modifier.widthIn(min = 260.dp, max = 340.dp)
+                                .heightIn(max = 320.dp)
+                                .background(MoneeColors.CardWhite),
                     ) {
                         categories.forEach { item ->
                             DropdownMenuItem(
@@ -938,18 +948,16 @@ fun BudgetFormDialog(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    MoneeDateField(
                         value = startDate,
-                        onValueChange = { startDate = it },
-                        label = { Text("Start Date") },
-                        singleLine = true,
+                        onDateSelected = { startDate = it },
+                        label = "Start Date",
                         modifier = Modifier.weight(1f),
                     )
-                    OutlinedTextField(
+                    MoneeDateField(
                         value = endDate,
-                        onValueChange = { endDate = it },
-                        label = { Text("End Date") },
-                        singleLine = true,
+                        onDateSelected = { endDate = it },
+                        label = "End Date",
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -977,13 +985,19 @@ fun BudgetFormDialog(
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         colors =
                             ButtonDefaults.buttonColors(
                                 containerColor = MoneeColors.BrandYellow,
-                                contentColor = MoneeColors.InkDark,
+                                contentColor = Color(0xFF202020),
                             ),
                     ) {
-                        Text(confirmText, fontWeight = FontWeight.Bold)
+                        Text(
+                            confirmText,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -1110,24 +1124,21 @@ fun BudgetDetailsDialog(
                                     fontWeight = FontWeight.Bold,
                                     color = MoneeColors.BrandDarkGold,
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(
-                                        value = expAmt,
-                                        onValueChange = { expAmt = it },
-                                        label = { Text("Amount (RM)") },
-                                        keyboardOptions =
-                                            KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    OutlinedTextField(
-                                        value = expDate,
-                                        onValueChange = { expDate = it },
-                                        label = { Text("Date") },
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
+                                OutlinedTextField(
+                                    value = expAmt,
+                                    onValueChange = { expAmt = it },
+                                    label = { Text("Amount (RM)") },
+                                    keyboardOptions =
+                                        KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                MoneeDateField(
+                                    value = expDate,
+                                    onDateSelected = { expDate = it },
+                                    label = "Date",
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                                 OutlinedTextField(
                                     value = expDesc,
                                     onValueChange = { expDesc = it },
@@ -1157,10 +1168,15 @@ fun BudgetDetailsDialog(
                                         colors =
                                             ButtonDefaults.buttonColors(
                                                 containerColor = MoneeColors.BrandYellow,
-                                                contentColor = MoneeColors.InkDark,
+                                                contentColor = Color(0xFF202020),
                                             ),
                                     ) {
-                                        Text("Add Expense", fontWeight = FontWeight.Bold)
+                                            Text(
+                                                "Add Expense",
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                            )
                                     }
                                 }
                             }
@@ -1173,7 +1189,7 @@ fun BudgetDetailsDialog(
                             colors =
                                 ButtonDefaults.buttonColors(
                                     containerColor = MoneeColors.BrandYellow,
-                                    contentColor = MoneeColors.InkDark,
+                                    contentColor = Color(0xFF202020),
                                 ),
                         ) {
                             Icon(

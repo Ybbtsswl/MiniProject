@@ -10,6 +10,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -277,9 +280,11 @@ private fun BalanceCard(balance: Double, change: Double?) {
         }
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color.White.copy(alpha = 0.75f))
-                .padding(horizontal = 11.dp, vertical = 7.dp)
+                .widthIn(min = 96.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MoneeSurface)
+                .border(1.dp, MoneeBorder, RoundedCornerShape(14.dp))
+                .padding(horizontal = 8.dp, vertical = 4.dp)
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
@@ -289,13 +294,14 @@ private fun BalanceCard(balance: Double, change: Double?) {
                         else -> "↘ " + String.format(Locale.US, "%.1f%%", change)
                     },
                     color = MoneeInk,
-                    fontSize = 12.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = if (change == null) "no last month data" else "vs last month",
                     color = MoneeMuted,
-                    fontSize = 9.sp
+                    fontSize = 8.sp,
+                    maxLines = 1,
                 )
             }
         }
@@ -464,7 +470,16 @@ private fun QuickActionGrid(
         item { QuickAction("📈", "Analytics", Color(0xFFF7B3AC), onClick = onReports) }
         item { QuickAction("📋", "Split Bill", Color(0xFFE8CC78), onClick = onSplitBill) }
         item { QuickAction("🐷", "Savings", Color(0xFFFFE9A6), onClick = onSavings) }
-        item { QuickAction("⊘", "Budget", Color(0xFFE6E6E6), onClick = onBudget) }
+        item {
+            QuickAction(
+                icon = "",
+                label = "Budget",
+                iconBackground = Color(0xFFFFE58A),
+                imageVector = Icons.Outlined.AccountBalanceWallet,
+                imageTint = MoneeInk,
+                onClick = onBudget,
+            )
+        }
     }
     Box(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)
@@ -483,6 +498,8 @@ private fun QuickAction(
     label: String,
     iconBackground: Color,
     modifier: Modifier = Modifier,
+    imageVector: ImageVector? = null,
+    imageTint: Color = MoneeAmber,
     onClick: () -> Unit
 ) {
     Column(
@@ -498,12 +515,21 @@ private fun QuickAction(
                 .background(iconBackground),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                icon,
-                color = MoneeAmber,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold
-            )
+            if (imageVector != null) {
+                Icon(
+                    imageVector = imageVector,
+                    contentDescription = "$label icon",
+                    tint = imageTint,
+                    modifier = Modifier.size(27.dp),
+                )
+            } else {
+                Text(
+                    icon,
+                    color = MoneeAmber,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text(
