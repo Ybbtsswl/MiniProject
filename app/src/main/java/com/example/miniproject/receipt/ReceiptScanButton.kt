@@ -50,11 +50,18 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 fun ReceiptScanButton(
     modifier: Modifier = Modifier,
     onResult: (ReceiptData) -> Unit,
-    onError: (String) -> Unit = {}
+    onError: (String) -> Unit = {},
+    // true: Scan can capture several pages and Upload can pick several images; each one is a
+    // receipt. They are read one after another and delivered together to onResults.
+    // (The buttons and layout are unchanged.)
+    allowMultiple: Boolean = false,
+    maxReceipts: Int = 10,
+    onResults: (List<ReceiptData>) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var scanning by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf("") }
 
     fun scan(uri: Uri) {
         scope.launch {
@@ -77,11 +84,45 @@ fun ReceiptScanButton(
         }
     }
 
-    val scanner = remember {
+    // Reads several images in order; one unreadable receipt doesn't stop the others
+    fun scanMany(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        scope.launch {
+            scanning = true
+            val found = mutableListOf<ReceiptData>()
+            var failed = 0
+            try {
+                uris.forEachIndexed { index, uri ->
+                    progress = if (uris.size > 1) "Reading receipt ${index + 1} of ${uris.size}..." else ""
+                    try {
+                        val data = ReceiptScanner.scan(context, uri)
+                        if (data.hasAnything) found += data else failed++
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.e("ReceiptScan", "scan failed", e)
+                        failed++
+                    }
+                }
+                if (found.isNotEmpty()) onResults(found)
+                if (failed > 0) {
+                    onError(
+                        if (found.isEmpty()) "No text could be read. Retake the photo with good light and the whole receipt in view."
+                        else "$failed of ${uris.size} receipts could not be read. The others were added."
+                    )
+                }
+            } finally {
+                scanning = false
+                progress = ""
+            }
+        }
+    }
+
+    val scanner = remember(allowMultiple, maxReceipts) {
         GmsDocumentScanning.getClient(
             GmsDocumentScannerOptions.Builder()
                 .setGalleryImportAllowed(false)   // the Upload button already covers the gallery
-                .setPageLimit(1)
+                .setPageLimit(if (allowMultiple) maxReceipts.coerceAtLeast(1) else 1)
                 .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
                 .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
                 .build()
@@ -91,14 +132,21 @@ fun ReceiptScanButton(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            val uri = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
-                ?.pages?.firstOrNull()?.imageUri
-            if (uri != null) scan(uri) else onError("No image came back from the scanner.")
+            val uris = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
+                ?.pages?.map { it.imageUri }.orEmpty()
+            when {
+                uris.isEmpty() -> onError("No image came back from the scanner.")
+                allowMultiple -> scanMany(uris)
+                else -> scan(uris.first())
+            }
         }
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scan(uri)
     }
+    val galleryMulti = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxReceipts.coerceAtLeast(2))
+    ) { uris -> scanMany(uris) }
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -128,7 +176,7 @@ fun ReceiptScanButton(
                         color = MoneeAmber
                     )
                     Spacer(modifier = Modifier.width(12.dp))
-                    Text("Reading receipt...", color = MoneeInk)
+                    Text(if (progress.isNotEmpty()) progress else "Reading receipt...", color = MoneeInk)
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -161,7 +209,8 @@ fun ReceiptScanButton(
                     // Secondary action: white with the Monee border
                     OutlinedButton(
                         onClick = {
-                            gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            if (allowMultiple) galleryMulti.launch(request) else gallery.launch(request)
                         },
                         modifier = Modifier
                             .weight(1f)

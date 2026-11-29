@@ -14,6 +14,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowLeft
+import androidx.compose.material.icons.automirrored.filled.ArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
@@ -56,7 +58,10 @@ import com.example.miniproject.ui.theme.moneeFieldColors
 import com.example.miniproject.ui.theme.moneeHero
 import com.example.miniproject.viewmodel.ExpenseViewModel
 import java.text.NumberFormat
+import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
@@ -74,6 +79,7 @@ fun ExpenseScreen(
 
     var selectedTab by remember { mutableStateOf("All") }
     var selectedMonth by remember { mutableStateOf(LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM"))) }
+    var showMonthPicker by remember { mutableStateOf(false) }
     var selectedExpense by remember { mutableStateOf<Expense?>(null) }
     var editingExpense by remember { mutableStateOf<Expense?>(null) }
     val context = LocalContext.current
@@ -141,47 +147,61 @@ fun ExpenseScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "‹",
-                    fontSize = 20.sp,
-                    color = MoneeMuted,
-                    modifier = Modifier.clickable {
-                        val prev = LocalDate.parse("$selectedMonth-01").minusMonths(1)
-                        selectedMonth = prev.format(DateTimeFormatter.ofPattern("yyyy-MM"))
-                    }
-                )
-                Text(
-                    text = displayMonth,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MoneeInk
-                )
-                Text(
-                    text = "›",
-                    fontSize = 20.sp,
-                    color = MoneeMuted,
-                    modifier = Modifier.clickable {
-                        val next = LocalDate.parse("$selectedMonth-01").plusMonths(1)
-                        selectedMonth = next.format(DateTimeFormatter.ofPattern("yyyy-MM"))
-                    }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
+            // Month selector and total in one card, same style as the Split bills screen
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .moneeHero(RoundedCornerShape(20.dp))
-                    .padding(vertical = 24.dp, horizontal = 20.dp),
-                contentAlignment = Alignment.Center
+                    .padding(20.dp)
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = {
+                                val prev = LocalDate.parse("$selectedMonth-01").minusMonths(1)
+                                selectedMonth = prev.format(DateTimeFormatter.ofPattern("yyyy-MM"))
+                            },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowLeft,
+                                contentDescription = "Previous",
+                                tint = MoneeMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Text(
+                            text = displayMonth,
+                            fontSize = 14.sp,
+                            color = MoneeInk,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.clickable { showMonthPicker = true }
+                        )
+                        IconButton(
+                            onClick = {
+                                val next = LocalDate.parse("$selectedMonth-01").plusMonths(1)
+                                selectedMonth = next.format(DateTimeFormatter.ofPattern("yyyy-MM"))
+                            },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowRight,
+                                contentDescription = "Next",
+                                tint = MoneeMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
                     Text(
                         text = "TOTAL EXPENSES THIS MONTH",
                         fontSize = 12.sp,
@@ -441,6 +461,17 @@ fun ExpenseScreen(
                         userId?.let { viewModel.loadExpensesByMonth(it, selectedMonth) }
                     }
                 }
+            }
+        )
+    }
+
+    if (showMonthPicker) {
+        MonthPickerDialog(
+            initialSelection = YearMonth.parse(selectedMonth),
+            onDismissRequest = { showMonthPicker = false },
+            onMonthSelected = { yearMonth ->
+                selectedMonth = yearMonth.format(DateTimeFormatter.ofPattern("yyyy-MM"))
+                showMonthPicker = false
             }
         )
     }
@@ -705,6 +736,7 @@ private fun DetailRow(label: String, value: String) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditExpenseDialog(
     expense: Expense,
@@ -715,14 +747,21 @@ fun EditExpenseDialog(
     var amount by remember { mutableStateOf(expense.amount.toString()) }
     var description by remember { mutableStateOf(expense.description ?: "") }
     var selectedCategoryId by remember { mutableStateOf(expense.categoryId) }
-    var selectedDate by remember { mutableStateOf(expense.date) }
+    var selectedDate by remember { mutableStateOf(expense.date) }   // yyyy-MM-dd
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    // The date as a LocalDate; null when it can't be read. An expense can't be dated in the future.
+    val parsedDate = runCatching { LocalDate.parse(selectedDate) }.getOrNull()
+    val dateInFuture = parsedDate != null && parsedDate.isAfter(LocalDate.now())
 
     val isFormValid by remember {
         derivedStateOf {
+            val day = runCatching { LocalDate.parse(selectedDate) }.getOrNull()
             amount.toDoubleOrNull() != null &&
                     amount.toDoubleOrNull()!! > 0 &&
                     selectedCategoryId.isNotEmpty() &&
-                    selectedDate.isNotEmpty()
+                    day != null &&
+                    !day.isAfter(LocalDate.now())
         }
     }
 
@@ -822,18 +861,30 @@ fun EditExpenseDialog(
                         color = MoneeMuted
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = selectedDate,
-                        onValueChange = { selectedDate = it },
-                        readOnly = true,
-                        trailingIcon = {
-                            Icon(Icons.Default.DateRange, contentDescription = "Select Date", tint = MoneeMuted)
-                        },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = moneeFieldColors()
-                    )
+                    // Tap to change the date; days after today are greyed out in the picker
+                    Box {
+                        OutlinedTextField(
+                            value = selectedDate,
+                            onValueChange = {},
+                            readOnly = true,
+                            isError = dateInFuture,
+                            supportingText = if (dateInFuture) {
+                                { Text("An expense can't be dated in the future") }
+                            } else null,
+                            trailingIcon = {
+                                Icon(Icons.Default.DateRange, contentDescription = "Select Date", tint = MoneeAmber)
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = moneeFieldColors()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clickable { showDatePicker = true }
+                        )
+                    }
                 }
 
                 Column {
@@ -893,6 +944,54 @@ fun EditExpenseDialog(
                     }
                 }
             }
+        }
+    }
+
+    if (showDatePicker) {
+        val today = LocalDate.now()
+        val start = parsedDate?.takeIf { !it.isAfter(today) } ?: today
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = start.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                    val day = Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate()
+                    return !day.isAfter(LocalDate.now())
+                }
+
+                override fun isSelectableYear(year: Int): Boolean = year <= LocalDate.now().year
+            }
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { millis ->
+                        selectedDate = Instant.ofEpochMilli(millis)
+                            .atZone(ZoneOffset.UTC)
+                            .toLocalDate()
+                            .toString()
+                    }
+                    showDatePicker = false
+                }) {
+                    Text("OK", fontWeight = FontWeight.SemiBold, color = MoneeAmber)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Cancel", color = MoneeMuted)
+                }
+            }
+        ) {
+            DatePicker(
+                state = pickerState,
+                colors = DatePickerDefaults.colors(
+                    selectedDayContainerColor = MoneeYellow,
+                    selectedDayContentColor = MoneeInk,
+                    todayDateBorderColor = MoneeYellow,
+                    titleContentColor = MoneeInk,
+                    headlineContentColor = MoneeInk
+                )
+            )
         }
     }
 }

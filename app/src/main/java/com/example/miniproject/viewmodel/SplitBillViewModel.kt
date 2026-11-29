@@ -330,7 +330,7 @@ class SplitBillViewModel(
 
                     if (myMemberId != null && myShare > 0) {
                         expenseRepo.addSplitBillExpense(
-                            userId = bill.creatorId,
+                            userId = bill.userId,
                             billId = billId,
                             title = bill.title,
                             date = bill.billDate,
@@ -426,7 +426,7 @@ class SplitBillViewModel(
                     // Only for the participant paying their OWN share. The creator's share was
                     // already added as an expense when the bill was created.
                     if (bill != null && member?.userId == currentUserId &&
-                        bill.creatorId != currentUserId && share > 0
+                        bill.userId != currentUserId && share > 0
                     ) {
                         expenseRepo.addSplitBillExpense(
                             userId = currentUserId,
@@ -476,6 +476,29 @@ class SplitBillViewModel(
                 it.status.equals("CANCELLED", ignoreCase = true)
             }
             else -> _uiState.value.filteredBills
+        }
+    }
+
+    fun updateGroup(
+        group: ParticipantGroup,
+        members: List<GroupMember>,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repo.updateGroupWithMembers(group, members)
+                .onSuccess {
+                    _uiState.value = _uiState.value.copy(
+                        groups = _uiState.value.groups.map { if (it.groupId == group.groupId) group else it },
+                        error = null
+                    )
+                    onSuccess()
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "Failed to update group"
+                    _uiState.value = _uiState.value.copy(error = msg)
+                    onError(msg)
+                }
         }
     }
 

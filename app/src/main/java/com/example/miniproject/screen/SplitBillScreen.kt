@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.miniproject.data.SplitBill
 import com.example.miniproject.ui.theme.MiniProjectTheme
+import com.example.miniproject.ui.theme.MoneeAmber
 import com.example.miniproject.ui.theme.MoneeBorder
 import com.example.miniproject.ui.theme.MoneeChip
 import com.example.miniproject.ui.theme.MoneeCream
@@ -221,7 +222,7 @@ fun SplitBillScreen(
                         TextButton(onClick = onSeeAllClick) {
                             Text(
                                 "See all",
-                                color = MoneeGreen,
+                                color = MoneeAmber,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium
                             )

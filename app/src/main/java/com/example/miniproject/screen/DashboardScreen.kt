@@ -3,30 +3,35 @@ package com.example.miniproject.screen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -49,6 +54,7 @@ import com.example.miniproject.ui.theme.MoneeYellowSoft
 import com.example.miniproject.ui.theme.MoneeSurface
 import com.example.miniproject.ui.theme.moneeBackground
 import com.example.miniproject.ui.theme.moneeHero
+import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -58,6 +64,7 @@ import kotlin.math.abs
 
 private val CardColor: Color get() = MoneeSurface
 private val IncomeOrange = Color(0xFFFF8A1F)
+private val IncomeGreen = Color(0xFF2E9E5B)
 
 @Composable
 fun DashboardScreen(
@@ -68,6 +75,7 @@ fun DashboardScreen(
     onExpense: () -> Unit = {},
     onSplitBill: () -> Unit = {},
     onAddSplitBill: () -> Unit = {},
+    onSeeAllTransactions: () -> Unit = {},
     onBillClick: (String) -> Unit = {},
     onBudget: () -> Unit = {},
     onSavings: () -> Unit = {},
@@ -143,7 +151,8 @@ fun DashboardScreen(
                         onSplitBill = onSplitBill,
                         onBudget = onBudget,
                         onSavings = onSavings,
-                        onReports = onReports
+                        onReports = onReports,
+                        onSeeAllTransactions = onSeeAllTransactions
                     )
                     1 -> FinancialReportScreen(userId = userId, onBack = { selectedTab = 0 })
                     2 -> SplitBillScreen(
@@ -173,7 +182,8 @@ private fun DashboardContent(
     onSplitBill: () -> Unit,
     onBudget: () -> Unit,
     onSavings: () -> Unit,
-    onReports: () -> Unit
+    onReports: () -> Unit,
+    onSeeAllTransactions: () -> Unit
 ) {
     val currentMonth = LocalDate.now().toString().substring(0, 7)
     val monthlyExpenses = expenses
@@ -192,6 +202,9 @@ private fun DashboardContent(
     val balanceChange: Double? =
         if (prevBalance != 0.0) (balance - prevBalance) / abs(prevBalance) * 100 else null
 
+    // All expense + income records merged into one list, newest first
+    val transactions = remember(expenses, incomes) { buildTransactions(expenses, incomes) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -203,9 +216,8 @@ private fun DashboardContent(
         BalanceCard(balance = balance, change = balanceChange)
         Spacer(modifier = Modifier.height(18.dp))
         MonthlyOverview(income = income, expenses = monthlyExpenses, allExpenses = expenses, allIncomes = incomes)
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
-        Spacer(modifier = Modifier.height(12.dp))
         QuickActionGrid(
             onIncome = onAddIncome,
             onExpense = onExpense,
@@ -214,6 +226,9 @@ private fun DashboardContent(
             onSavings = onSavings,
             onReports = onReports
         )
+        Spacer(modifier = Modifier.height(24.dp))
+
+        TransactionList(transactions = transactions, onSeeAll = onSeeAllTransactions)
         Spacer(modifier = Modifier.height(12.dp))
     }
 }
@@ -280,11 +295,9 @@ private fun BalanceCard(balance: Double, change: Double?) {
         }
         Box(
             modifier = Modifier
-                .widthIn(min = 96.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MoneeSurface)
-                .border(1.dp, MoneeBorder, RoundedCornerShape(14.dp))
-                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color.White.copy(alpha = 0.75f))
+                .padding(horizontal = 11.dp, vertical = 7.dp)
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
@@ -294,14 +307,13 @@ private fun BalanceCard(balance: Double, change: Double?) {
                         else -> "↘ " + String.format(Locale.US, "%.1f%%", change)
                     },
                     color = MoneeInk,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = if (change == null) "no last month data" else "vs last month",
                     color = MoneeMuted,
-                    fontSize = 8.sp,
-                    maxLines = 1,
+                    fontSize = 9.sp
                 )
             }
         }
@@ -449,6 +461,9 @@ private fun formatCurrency(amount: Double): String {
     return "RM ${f.format(amount)}"
 }
 
+// ==========================================
+// QUICK ACTIONS (smaller buttons + working scroll bar)
+// ==========================================
 @Composable
 private fun QuickActionGrid(
     onIncome: () -> Unit,
@@ -462,7 +477,7 @@ private fun QuickActionGrid(
     LazyRow(
         state = quickActionsState,
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(24.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = PaddingValues(horizontal = 4.dp)
     ) {
         item { QuickAction("✓", "Income", Color(0xFFFFE58A), onClick = onIncome) }
@@ -470,24 +485,85 @@ private fun QuickActionGrid(
         item { QuickAction("📈", "Analytics", Color(0xFFF7B3AC), onClick = onReports) }
         item { QuickAction("📋", "Split Bill", Color(0xFFE8CC78), onClick = onSplitBill) }
         item { QuickAction("🐷", "Savings", Color(0xFFFFE9A6), onClick = onSavings) }
-        item {
-            QuickAction(
-                icon = "",
-                label = "Budget",
-                iconBackground = Color(0xFFFFE58A),
-                imageVector = Icons.Outlined.AccountBalanceWallet,
-                imageTint = MoneeInk,
-                onClick = onBudget,
-            )
+        item { QuickAction("⊘", "Budget", Color(0xFFE6E6E6), onClick = onBudget) }
+    }
+    QuickActionScrollBar(state = quickActionsState)
+}
+
+private data class ScrollMetrics(
+    val progress: Float,       // 0..1 position of the thumb
+    val thumbFraction: Float,  // thumb width as a fraction of the track
+    val maxScroll: Float       // total scrollable distance in px
+)
+
+@Composable
+private fun QuickActionScrollBar(state: LazyListState) {
+    val scope = rememberCoroutineScope()
+
+    // Derived from the real scroll position, so the thumb follows the list
+    val metrics by remember(state) {
+        derivedStateOf {
+            val info = state.layoutInfo
+            val visible = info.visibleItemsInfo
+            if (visible.isEmpty() || info.totalItemsCount == 0) {
+                null
+            } else {
+                val first = visible.first()
+                val span = if (visible.size > 1) visible[1].offset - first.offset else first.size
+                val viewport = (info.viewportSize.width - info.beforeContentPadding - info.afterContentPadding).toFloat()
+                val content = span.toFloat() * info.totalItemsCount - (span - first.size)
+                val maxScroll = content - viewport
+                if (maxScroll <= 1f || viewport <= 0f) {
+                    null
+                } else {
+                    val scrolled = first.index * span.toFloat() + state.firstVisibleItemScrollOffset
+                    ScrollMetrics(
+                        progress = (scrolled / maxScroll).coerceIn(0f, 1f),
+                        thumbFraction = (viewport / content).coerceIn(0.1f, 1f),
+                        maxScroll = maxScroll
+                    )
+                }
+            }
         }
     }
-    Box(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)
-            .height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFFE5E5E5))
+    val currentMetrics by rememberUpdatedState(metrics)
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .height(20.dp)
+            // dragging the thumb scrolls the list
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, dragAmount ->
+                    val m = currentMetrics ?: return@detectHorizontalDragGestures
+                    change.consume()
+                    val trackPx = size.width.toFloat()
+                    val movablePx = (trackPx * (1f - m.thumbFraction)).coerceAtLeast(1f)
+                    scope.launch { state.scrollBy(dragAmount * m.maxScroll / movablePx) }
+                }
+            },
+        contentAlignment = Alignment.CenterStart
     ) {
+        val m = metrics
+        val thumbFraction = m?.thumbFraction ?: 1f
+        val thumbWidth = maxWidth * thumbFraction
+        val thumbOffset = (maxWidth - thumbWidth) * (m?.progress ?: 0f)
+
         Box(
-            modifier = Modifier.fillMaxWidth(0.48f).fillMaxHeight()
-                .clip(RoundedCornerShape(2.dp)).background(Color(0xFF8D8D8D))
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Color(0xFFE5E5E5))
+        )
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .width(thumbWidth)
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Color(0xFF8D8D8D))
         )
     }
 }
@@ -498,49 +574,184 @@ private fun QuickAction(
     label: String,
     iconBackground: Color,
     modifier: Modifier = Modifier,
-    imageVector: ImageVector? = null,
-    imageTint: Color = MoneeAmber,
     onClick: () -> Unit
 ) {
     Column(
         modifier = modifier
-            .width(88.dp)
+            .width(70.dp)
             .clickable(role = Role.Button, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             Modifier
-                .size(64.dp)
+                .size(50.dp)
                 .clip(CircleShape)
                 .background(iconBackground),
             contentAlignment = Alignment.Center
         ) {
-            if (imageVector != null) {
-                Icon(
-                    imageVector = imageVector,
-                    contentDescription = "$label icon",
-                    tint = imageTint,
-                    modifier = Modifier.size(27.dp),
-                )
-            } else {
-                Text(
-                    icon,
-                    color = MoneeAmber,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
+            Text(
+                icon,
+                color = MoneeAmber,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             text = label,
             color = MoneeInk,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1
         )
     }
 }
+
+// ==========================================
+// TRANSACTION LIST (expenses + income)
+// ==========================================
+internal data class TransactionRow(
+    val title: String,
+    val subtitle: String,
+    val date: String,
+    val amount: Double,
+    val isIncome: Boolean,
+    val isSplit: Boolean
+)
+
+// Expenses + income merged into one list, newest first (shared with AllTransactionsScreen)
+internal fun buildTransactions(expenses: List<Expense>, incomes: List<Income>): List<TransactionRow> {
+    val fromExpenses = expenses.map {
+        TransactionRow(
+            title = it.description.ifBlank { it.category.ifBlank { "Expense" } },
+            subtitle = it.category.ifBlank { "Expense" },
+            date = it.date,
+            amount = it.amount,
+            isIncome = false,
+            isSplit = it.isFromSplit
+        )
+    }
+    val fromIncomes = incomes.map {
+        TransactionRow(
+            title = it.description.ifBlank { "Income" },
+            subtitle = "Income",
+            date = it.incomeDate,
+            amount = it.amount,
+            isIncome = true,
+            isSplit = false
+        )
+    }
+    return (fromExpenses + fromIncomes).sortedByDescending { it.date }
+}
+
+@Composable
+private fun TransactionList(transactions: List<TransactionRow>, onSeeAll: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(CardColor)
+            .border(1.dp, MoneeBorder, shape)
+            .padding(18.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(text = "Transactions", color = MoneeInk, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            TextButton(
+                onClick = onSeeAll,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+            ) {
+                Text("See All", color = MoneeAmber, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+
+        // Dashboard shows only the latest few; the full list is on the See All screen
+        val latest = transactions.take(5)
+        if (latest.isEmpty()) {
+            Text(
+                text = "No transactions yet",
+                color = MoneeMuted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(vertical = 16.dp)
+            )
+        } else {
+            latest.forEachIndexed { index, t ->
+                TransactionItem(t)
+                if (index != latest.lastIndex) {
+                    HorizontalDivider(color = MoneeBorder.copy(alpha = 0.6f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TransactionItem(t: TransactionRow) {
+    val icon = when {
+        t.isIncome -> "💰"
+        t.isSplit -> "📋"
+        else -> "🧾"
+    }
+    val amountColor = if (t.isIncome) IncomeGreen else MoneeRed
+    val sign = if (t.isIncome) "+" else "-"
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(if (t.isIncome) Color(0xFFDDF3E4) else MoneeYellowSoft),
+            contentAlignment = Alignment.Center
+        ) { Text(icon, fontSize = 18.sp) }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = t.title,
+                color = MoneeInk,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "${formatDate(t.date)} · ${t.subtitle}",
+                color = MoneeMuted,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Text(
+            text = "$sign${formatCurrency(t.amount)}",
+            color = amountColor,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+private fun formatDate(raw: String): String =
+    try {
+        LocalDate.parse(raw.take(10)).format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH))
+    } catch (e: Exception) {
+        raw
+    }
 
 @Composable
 fun DashboardBottomBar(
