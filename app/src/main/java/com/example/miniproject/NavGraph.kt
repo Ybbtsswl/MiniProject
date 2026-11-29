@@ -307,9 +307,13 @@ fun AppNavHost(
         }
 
         composable(Screen.AllTransactions.route) {
+            val userId = supabaseClient.auth.currentUserOrNull()?.id
             AllTransactionsScreen(
-                userId = supabaseClient.auth.currentUserOrNull()?.id,
-                onBack = { navController.popBackStack() }
+                userId = userId,
+                onBack = { navController.popBackStack() },
+                onAddTransaction = {
+                    userId?.let { navController.navigate(Screen.AddTransaction.createRoute(it)) }
+                }
             )
         }
 

@@ -39,7 +39,8 @@ import java.util.Locale
 @Composable
 fun AllTransactionsScreen(
     userId: String?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onAddTransaction: () -> Unit
 ) {
     val expenseRepository = remember { ExpenseRepository() }
     val incomeRepository = remember { IncomeRepository() }
@@ -230,6 +231,15 @@ fun AllTransactionsScreen(
                     }
                 }
             }
+        }
+
+        FloatingActionButton(
+            onClick = onAddTransaction,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
+            containerColor = MoneeYellow,
+            contentColor = MoneeInk
+        ) {
+            Text("+", fontSize = 28.sp, fontWeight = FontWeight.Light)
         }
     }
 }
