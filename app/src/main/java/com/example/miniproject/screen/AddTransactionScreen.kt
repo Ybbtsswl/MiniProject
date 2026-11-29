@@ -84,6 +84,9 @@ fun AddTransactionScreen(
     var showAddCategory by remember { mutableStateOf(false) }
     var isSavingCategory by remember { mutableStateOf(false) }
     var categorySaveError by remember { mutableStateOf<String?>(null) }
+    var showAddIncomeCategory by remember { mutableStateOf(false) }
+    var isSavingIncomeCategory by remember { mutableStateOf(false) }
+    var incomeCategorySaveError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val incomeRepository = remember { IncomeRepository() }
     val saveScope = rememberCoroutineScope()
@@ -304,11 +307,17 @@ fun AddTransactionScreen(
                         Text("Loading income categories...", fontSize = 13.sp, color = MoneeMuted)
                     }
                     incomeCategories.isEmpty() -> {
-                        Text(
-                            incomeCategoryError ?: "No income categories found",
-                            fontSize = 13.sp,
-                            color = MoneeMuted
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                incomeCategoryError ?: "No income categories found",
+                                fontSize = 13.sp,
+                                color = MoneeMuted
+                            )
+                            AddIncomeCategoryChip(onClick = {
+                                incomeCategorySaveError = null
+                                showAddIncomeCategory = true
+                            })
+                        }
                     }
                     else -> LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(incomeCategories) { category ->
@@ -320,6 +329,12 @@ fun AddTransactionScreen(
                                     selectedIncomeCategoryId = category.incomeCategoryId
                                 }
                             )
+                        }
+                        item {
+                            AddIncomeCategoryChip(onClick = {
+                                incomeCategorySaveError = null
+                                showAddIncomeCategory = true
+                            })
                         }
                     }
                 }
@@ -606,6 +621,37 @@ fun AddTransactionScreen(
         }
     }
 
+    if (showAddIncomeCategory) {
+        AddIncomeCategoryDialog(
+            isSaving = isSavingIncomeCategory,
+            error = incomeCategorySaveError,
+            onDismiss = { if (!isSavingIncomeCategory) showAddIncomeCategory = false },
+            onSave = { name, icon ->
+                val ownerId = userId
+                if (ownerId == null) {
+                    incomeCategorySaveError = "Please sign in before adding a category."
+                } else if (name.trim().length > 20) {
+                    incomeCategorySaveError = "Category name must be 20 characters or fewer."
+                } else {
+                    isSavingIncomeCategory = true
+                    incomeCategorySaveError = null
+                    saveScope.launch {
+                        incomeRepository.addIncomeCategory(ownerId, name, icon)
+                            .onSuccess { saved ->
+                                incomeCategories = (incomeCategories + saved)
+                                    .distinctBy { it.incomeCategoryId }
+                                selectedIncomeCategoryId = saved.incomeCategoryId
+                                showAddIncomeCategory = false
+                            }
+                            .onFailure {
+                                incomeCategorySaveError = it.message ?: "Unable to add category."
+                            }
+                        isSavingIncomeCategory = false
+                    }
+                }
+            },
+        )
+    }
     if (showAddCategory) {
         AddCategoryDialog(
             isSaving = isSavingCategory,
@@ -678,6 +724,17 @@ private fun IncomeCategoryChip(
     }
 }
 
+@Composable
+private fun AddIncomeCategoryChip(onClick: () -> Unit) {
+    MoneeChip(
+        selected = false,
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Text(text = "+", fontSize = 18.sp)
+        Text("Add category", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
 @Preview(showBackground = true, showSystemUi = true)
 @Composable
 fun AddTransactionScreenPreview() {

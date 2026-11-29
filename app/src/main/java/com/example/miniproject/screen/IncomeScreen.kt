@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -400,27 +402,87 @@ internal fun IncomeDetailDialog(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Income Details", fontWeight = FontWeight.SemiBold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(formatIncomeAmount(income.amount), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MoneeAmber)
-                Text("Category: $categoryName")
-                Text("Description: ${income.description.ifBlank { "–" }}")
-                Text("Date: ${income.incomeDate}")
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onEdit) { Text("Edit", color = Color.Black) }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = onDismiss) { Text("Close", color = Color.Black) }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = MoneeSurface
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Income Details",
+                        modifier = Modifier.weight(1f),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MoneeInk
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = MoneeInk)
+                    }
+                }
+                Box(
+                    modifier = Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MoneeYellowSoft)
+                        .padding(vertical = 22.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            formatIncomeAmount(income.amount),
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MoneeAmber
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(categoryName, color = MoneeMuted)
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+                DetailRow("Description", income.description.ifBlank { "–" })
+                DetailRow("Date", income.incomeDate)
+                Spacer(Modifier.height(22.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = onEdit,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MoneeYellow,
+                            contentColor = MoneeInk
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text("✎  Edit", fontWeight = FontWeight.SemiBold) }
+                    Button(
+                        onClick = onDelete,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFFFE3E0),
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text("▣  Delete", fontWeight = FontWeight.SemiBold) }
+                }
             }
         }
-    )
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, color = MoneeMuted, fontSize = 13.sp)
+        Text(value, color = MoneeInk, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    }
 }
 
 @Composable
@@ -437,21 +499,38 @@ internal fun EditIncomeDialog(
     val valid = amount.toDoubleOrNull()?.let { it > 0 } == true &&
         date.isNotBlank() && selectedCategoryId != null
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Edit Income", fontWeight = FontWeight.SemiBold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = MoneeSurface
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Edit Income",
+                        modifier = Modifier.weight(1f),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MoneeInk
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = MoneeInk)
+                    }
+                }
+                EditIncomeField(
                     value = amount,
                     onValueChange = { amount = it },
-                    label = { Text("Amount") },
-                    leadingIcon = { Text("RM") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    colors = moneeFieldColors()
+                    label = "Amount",
+                    leading = "RM",
+                    keyboardType = KeyboardType.Decimal
                 )
-                Text("Category", fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(12.dp))
+                Text("Category", color = MoneeMuted, fontSize = 13.sp)
+                Spacer(Modifier.height(6.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(categories) { category ->
                         MoneeChip(
@@ -460,41 +539,80 @@ internal fun EditIncomeDialog(
                         ) { Text("${category.icon ?: "•"} ${category.name}") }
                     }
                 }
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("Description") },
-                    singleLine = true,
-                    colors = moneeFieldColors()
-                )
-                OutlinedTextField(
+                Spacer(Modifier.height(12.dp))
+                EditIncomeField(
                     value = date,
                     onValueChange = { date = it },
-                    label = { Text("Date (YYYY-MM-DD)") },
-                    singleLine = true,
-                    colors = moneeFieldColors()
+                    label = "Date",
+                    keyboardType = KeyboardType.Text
                 )
+                Spacer(Modifier.height(12.dp))
+                EditIncomeField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = "Description (Optional)",
+                    placeholder = "What was this for?",
+                    keyboardType = KeyboardType.Text
+                )
+                Spacer(Modifier.height(22.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFE8DDAA),
+                            contentColor = MoneeInk
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text("Cancel") }
+                    Button(
+                        onClick = {
+                            onSave(
+                                income.copy(
+                                    amount = amount.toDouble(),
+                                    categoryId = selectedCategoryId,
+                                    incomeDate = date,
+                                    description = description.trim()
+                                )
+                            )
+                        },
+                        enabled = valid,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MoneeYellow,
+                            contentColor = MoneeInk
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text("Save", fontWeight = FontWeight.SemiBold) }
+                }
             }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = valid,
-                colors = ButtonDefaults.textButtonColors(contentColor = Color.Black),
-                onClick = {
-                onSave(income.copy(
-                    amount = amount.toDouble(),
-                    categoryId = selectedCategoryId,
-                    incomeDate = date,
-                    description = description.trim()
-                ))
-            }) { Text("Save", color = Color.Black) }
-        },
-        dismissButton = {
-            TextButton(
-                colors = ButtonDefaults.textButtonColors(contentColor = Color.Black),
-                onClick = onDismiss
-            ) { Text("Cancel", color = Color.Black) }
         }
+    }
+}
+
+@Composable
+private fun EditIncomeField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    leading: String? = null,
+    placeholder: String? = null,
+    keyboardType: KeyboardType
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        leadingIcon = leading?.let { { Text(it) } },
+        placeholder = placeholder?.let { { Text(it) } },
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        colors = moneeFieldColors(),
+        shape = RoundedCornerShape(12.dp)
     )
 }
 

@@ -285,7 +285,7 @@ private fun ProfileContent(
         Spacer(Modifier.height(48.dp))
         SafeToSpendCard()
         Spacer(Modifier.height(18.dp))
-        ProfileItem("▣", "My Profile", onClick = onMyProfile)
+        ProfileItem("▣", "Setting", onClick = onMyProfile)
         ProfileItem("♧", "Help & Support", onClick = onHelpSupport)
         ProfileItem("ⓘ", "About monee", "v2.4.1") { }
 

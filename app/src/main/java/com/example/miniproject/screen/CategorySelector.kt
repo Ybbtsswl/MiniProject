@@ -136,3 +136,62 @@ fun AddCategoryDialog(
         },
     )
 }
+
+/** Income-only category form. The saved row is inserted into income_categories. */
+@Composable
+fun AddIncomeCategoryDialog(
+    isSaving: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    onSave: (name: String, icon: String) -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var icon by remember { mutableStateOf("🏷️") }
+
+    AlertDialog(
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        title = { Text("Add Category", color = MoneeInk, fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                Text(
+                    "This category will be available for your income records.",
+                    color = MoneeMuted,
+                    fontSize = 13.sp,
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = icon,
+                        onValueChange = { icon = it.take(4) },
+                        label = { Text("Icon") },
+                        singleLine = true,
+                        modifier = Modifier.width(92.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it.take(20) },
+                        label = { Text("Category name") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                error?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isSaving) { Text("Cancel") }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(name, icon) },
+                enabled = !isSaving && name.trim().isNotEmpty(),
+            ) {
+                Text(if (isSaving) "Saving..." else "Add")
+            }
+        },
+    )
+}

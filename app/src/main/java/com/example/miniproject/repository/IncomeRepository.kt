@@ -109,6 +109,39 @@ class IncomeRepository {
             }
         }
 
+    suspend fun addIncomeCategory(
+        userId: String,
+        name: String,
+        icon: String,
+    ): Result<IncomeCategory> = withContext(Dispatchers.IO) {
+        try {
+            val existing = supabase.from(incomeCategoryTable)
+                .select()
+                .decodeList<IncomeCategory>()
+
+            val nextNumber = existing
+                .mapNotNull { category ->
+                    category.incomeCategoryId.removePrefix("INCCAT").toIntOrNull()
+                }
+                .maxOrNull()?.plus(1) ?: 1
+
+            val newId = "INCCAT${nextNumber.toString().padStart(3, '0')}"
+            val payload = buildJsonObject {
+                put("income_category_id", newId)
+                put("user_id", userId)
+                put("name", name.trim())
+                put("icon", icon.trim().ifBlank { "🏷️" })
+            }
+
+            val saved = supabase.from(incomeCategoryTable)
+                .insert(payload) { select() }
+                .decodeSingle<IncomeCategory>()
+            Result.success(saved)
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
+
     suspend fun getActiveRecurringIncome(userId: String): Result<List<RecurringIncome>> =
         withContext(Dispatchers.IO) {
             try {
