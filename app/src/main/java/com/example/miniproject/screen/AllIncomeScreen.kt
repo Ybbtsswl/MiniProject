@@ -30,6 +30,7 @@ import com.example.miniproject.repository.IncomeRepository
 import com.example.miniproject.ui.theme.MoneeBorder
 import com.example.miniproject.ui.theme.MoneeInk
 import com.example.miniproject.ui.theme.MoneeMuted
+import com.example.miniproject.ui.theme.MoneeSurface
 import com.example.miniproject.ui.theme.moneeBackground
 import java.time.LocalDate
 import java.time.YearMonth
@@ -130,7 +131,7 @@ fun AllIncomeScreen(
                 onClick = onAddIncome,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp).height(56.dp),
                 shape = RoundedCornerShape(28.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD84D), contentColor = MoneeInk)
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD84D), contentColor = Color(0xFF2D2D2D))
             ) { Text("+ Add Income", fontWeight = FontWeight.SemiBold) }
         }
     }
@@ -187,7 +188,7 @@ private fun AllIncomeRow(income: Income, categoryName: String, categoryIcon: Str
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = MoneeSurface),
         border = BorderStroke(1.dp, MoneeBorder)
     ) {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -8,12 +8,17 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.Color
 
-val MoneeYellow = Color(0xFFFBD24D)
-val MoneeYellowSoft = Color(0xFFFFF3C4)
-val MoneeCream = Color(0xFFFFFBF2)
-val MoneeInk = Color(0xFF2D2D2D)
-val MoneeBorder = Color(0xFFF3E7B5)
-val MoneeMuted = Color(0xFF7A7466)
+/** Shared runtime palette used by legacy screens that predate Material colorScheme. */
+object MoneeThemeState {
+    var isDark: Boolean = false
+}
+
+val MoneeYellow: Color get() = if (MoneeThemeState.isDark) Color(0xFFFFD94D) else Color(0xFFFBD24D)
+val MoneeYellowSoft: Color get() = if (MoneeThemeState.isDark) Color(0xFF4C421D) else Color(0xFFFFF3C4)
+val MoneeCream: Color get() = if (MoneeThemeState.isDark) Color(0xFF161616) else Color(0xFFFFFBF2)
+val MoneeInk: Color get() = if (MoneeThemeState.isDark) Color(0xFFF4F4F4) else Color(0xFF2D2D2D)
+val MoneeBorder: Color get() = if (MoneeThemeState.isDark) Color(0xFF4A4A4A) else Color(0xFFF3E7B5)
+val MoneeMuted: Color get() = if (MoneeThemeState.isDark) Color(0xFFB8B8B8) else Color(0xFF7A7466)
 val MoneeRed = Color(0xFFE5534B)
 val MoneeGreen = Color(0xFF6BAF5B)
 
@@ -83,6 +88,7 @@ fun MiniProjectTheme(
             ThemeMode.DARK -> true
             ThemeMode.SYSTEM -> isSystemInDarkTheme()
         }
+    MoneeThemeState.isDark = useDarkTheme
     MaterialTheme(
         colorScheme = if (useDarkTheme) MoneeDarkColorScheme else MoneeLightColorScheme,
         typography = Typography,

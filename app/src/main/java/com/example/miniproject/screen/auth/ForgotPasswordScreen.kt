@@ -36,11 +36,14 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.example.miniproject.screen.componentUI.PasswordField
+import com.example.miniproject.ui.theme.MoneeCream
+import com.example.miniproject.ui.theme.MoneeInk
+import com.example.miniproject.ui.theme.MoneeMuted
 
-private val Cream = Color(0xFFFFFBF2)
+private val Cream: Color get() = MoneeCream
 private val Yellow = Color(0xFFFFD447)
-private val Ink = Color(0xFF202020)
-private val Muted = Color(0xFF777777)
+private val Ink: Color get() = MoneeInk
+private val Muted: Color get() = MoneeMuted
 private const val OTP_WINDOW_SECONDS = 10 * 60
 private val EmailPattern = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
 
@@ -200,7 +203,7 @@ fun ForgotPasswordScreen(
             },
             modifier = Modifier.fillMaxWidth().height(54.dp),
             shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Yellow, contentColor = Ink)
+            colors = ButtonDefaults.buttonColors(containerColor = Yellow, contentColor = Color(0xFF202020))
         ) {
             Text(
                 text = when (step) {

@@ -39,12 +39,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import com.example.miniproject.ui.theme.MoneeCream
+import com.example.miniproject.ui.theme.MoneeInk
+import com.example.miniproject.ui.theme.MoneeMuted
+import com.example.miniproject.ui.theme.MoneeSurface
+import com.example.miniproject.ui.theme.MoneeYellowSoft
 
-private val Cream = Color(0xFFFFFBF2)
+private val Cream: Color get() = MoneeCream
 private val Yellow = Color(0xFFFFD447)
-private val PaleYellow = Color(0xFFFFF1C2)
-private val Ink = Color(0xFF202020)
-private val Muted = Color(0xFF777777)
+private val PaleYellow: Color get() = MoneeYellowSoft
+private val Ink: Color get() = MoneeInk
+private val Muted: Color get() = MoneeMuted
 
 @Composable
 fun OnboardingRoute(onFinished: () -> Unit) {
@@ -78,7 +83,7 @@ private fun SplashScreen(onFinished: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(MoneeSurface)
     ) {
         SplashWaveBackground(
             modifier = Modifier.align(Alignment.BottomCenter)
@@ -146,7 +151,7 @@ private fun SplashWaveBackground(modifier: Modifier = Modifier) {
 
         drawPath(
             path = firstWave,
-            color = Color(0xFFFFF8DE)
+            color = MoneeYellowSoft
         )
 
         val secondWave = Path().apply {
@@ -214,7 +219,7 @@ private fun OnboardingScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(MoneeSurface)
             .padding(horizontal = 22.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

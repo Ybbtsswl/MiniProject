@@ -49,17 +49,20 @@ import com.example.miniproject.repository.AuthRepository
 import com.example.miniproject.ui.theme.MiniProjectTheme
 import com.example.miniproject.ui.theme.LocalThemeController
 import com.example.miniproject.ui.theme.ThemeMode
+import com.example.miniproject.ui.theme.MoneeThemeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.net.URL
 
-private val ProfileBackground = Color(0xFFF8F8FF)
-private val ProfileText = Color(0xFF172033)
-private val ProfileMuted = Color(0xFF686D79)
-private val ProfileBlue = Color(0xFFE6EEFF)
-private val ProfilePeach = Color(0xFFFFDEB3)
+private val ProfileBackground: Color get() = if (MoneeThemeState.isDark) Color(0xFF161616) else Color(0xFFF8F8FF)
+private val ProfileText: Color get() = if (MoneeThemeState.isDark) Color(0xFFF4F4F5) else Color(0xFF172033)
+private val ProfileMuted: Color get() = if (MoneeThemeState.isDark) Color(0xFFB8B8C0) else Color(0xFF686D79)
+private val ProfileBlue: Color get() = if (MoneeThemeState.isDark) Color(0xFF28344A) else Color(0xFFE6EEFF)
+private val ProfilePeach: Color get() = if (MoneeThemeState.isDark) Color(0xFF4A3826) else Color(0xFFFFDEB3)
+private val ProfileCard: Color get() = if (MoneeThemeState.isDark) Color(0xFF282828) else Color.White
+private val ProfileSection: Color get() = if (MoneeThemeState.isDark) Color(0xFF222222) else Color(0xFFFFF7D6)
 
 @Composable
 fun ProfileScreen(
@@ -220,7 +223,7 @@ private fun ProfileContent(
             modifier = Modifier
                 .size(88.dp)
                 .clip(CircleShape)
-                .background(Color.White)
+                .background(ProfileCard)
                 .padding(7.dp)
                 .clip(CircleShape)
                 .background(Color(0xFFFFE5B0))
@@ -259,7 +262,7 @@ private fun ProfileContent(
                 modifier = Modifier
                     .padding(top = 8.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White)
+                    .background(ProfileCard)
                     .clickable {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("User ID", id))
@@ -376,13 +379,13 @@ private fun ProfileSettingsScreen(
 
         Column(
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                .background(Color(0xFFFFF7D6)).padding(14.dp)
+                .background(ProfileSection).padding(14.dp)
         ) {
             Text("MY ACCOUNT", color = ProfileText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFFFFFBEA)).clickable {
+                    .background(ProfileCard).clickable {
                         nameMessage = ""
                         showNameDialog = true
                     }.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -398,7 +401,7 @@ private fun ProfileSettingsScreen(
             Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFFFFFBEA)).padding(horizontal = 12.dp, vertical = 12.dp),
+                    .background(ProfileCard).padding(horizontal = 12.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("✉️", fontSize = 18.sp, modifier = Modifier.padding(end = 10.dp))
@@ -413,14 +416,14 @@ private fun ProfileSettingsScreen(
         Spacer(Modifier.height(16.dp))
         Column(
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                .background(Color(0xFFFFF7D6)).padding(14.dp)
+                .background(ProfileSection).padding(14.dp)
         ) {
             Text("PREFERENCES & SECURITY", color = ProfileText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
             Column(
                 modifier =
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFFFFFBEA)).padding(12.dp)
+                        .background(ProfileCard).padding(12.dp)
             ) {
                 Text("🎨  App theme", color = ProfileText, fontSize = 15.sp)
                 Text(
@@ -468,7 +471,7 @@ private fun ProfileSettingsScreen(
             Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFFFFFBEA)).clickable {
+                    .background(ProfileCard).clickable {
                         passwordMessage = ""
                         showPasswordDialog = true
                     }.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -484,7 +487,7 @@ private fun ProfileSettingsScreen(
             Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFFFFE8E8)).clickable {
+                    .background(if (MoneeThemeState.isDark) Color(0xFF452525) else Color(0xFFFFE8E8)).clickable {
                         deleteMessage = ""
                         showDeleteDialog = true
                     }.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -686,7 +689,7 @@ private fun HelpSupportScreen(onBack: () -> Unit) {
                 context.startActivity(intent)
             },
             modifier = Modifier.fillMaxWidth().height(52.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD447), contentColor = ProfileText),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD447), contentColor = Color(0xFF172033)),
             shape = RoundedCornerShape(16.dp)
         ) { Text("Contact support", fontWeight = FontWeight.Bold) }
     }
@@ -696,7 +699,7 @@ private fun HelpSupportScreen(onBack: () -> Unit) {
 private fun SupportInfo(question: String, answer: String) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp).clip(RoundedCornerShape(14.dp))
-            .background(Color.White).padding(14.dp)
+            .background(ProfileCard).padding(14.dp)
     ) {
         Text(question, color = ProfileText, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(5.dp))
@@ -710,7 +713,7 @@ private fun SafeToSpendCard() {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.White)
+            .background(ProfileCard)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -746,7 +749,7 @@ private fun ProfileItem(icon: String, title: String, trailing: String = "›", o
             .fillMaxWidth()
             .padding(bottom = 10.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.White)
+            .background(ProfileCard)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically

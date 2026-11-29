@@ -4,13 +4,13 @@ import androidx.compose.ui.graphics.Color
 
 val MoneePrimary = Color(0xFFFFE566)
 val MoneePrimaryLight = Color(0xFFFFF4B8)
-val MoneeBackground = Color(0xFFFFF9EA)
-val MoneeSurface = Color(0xFFFFFFFF)
-val MoneeTextDark = Color(0xFF2D2D2D)
-val MoneeTextMedium = Color(0xFF555555)
-val MoneeTextLight = Color(0xFF999999)
-val MoneeInputBg = Color(0xFFF5F0E1)
-val MoneeDivider = Color(0xFFF0E6CC)
+val MoneeBackground: Color get() = if (MoneeThemeState.isDark) backgroundDark else Color(0xFFFFF9EA)
+val MoneeSurface: Color get() = if (MoneeThemeState.isDark) surfaceDark else Color(0xFFFFFFFF)
+val MoneeTextDark: Color get() = if (MoneeThemeState.isDark) onBackgroundDark else Color(0xFF2D2D2D)
+val MoneeTextMedium: Color get() = if (MoneeThemeState.isDark) Color(0xFFCCCCCC) else Color(0xFF555555)
+val MoneeTextLight: Color get() = if (MoneeThemeState.isDark) Color(0xFFAFAFAF) else Color(0xFF999999)
+val MoneeInputBg: Color get() = if (MoneeThemeState.isDark) tertiaryDark else Color(0xFFF5F0E1)
+val MoneeDivider: Color get() = if (MoneeThemeState.isDark) outlineDark else Color(0xFFF0E6CC)
 
 val primaryLight = MoneePrimary
 val onPrimaryLight = MoneeTextDark

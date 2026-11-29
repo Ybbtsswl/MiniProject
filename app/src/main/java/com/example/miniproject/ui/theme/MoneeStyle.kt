@@ -34,31 +34,33 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 // Extra colours that sit on top of the base Monee palette in Theme.kt
-val MoneeAmber = Color(0xFFB8860B)        // readable gold for small text on white / cream
+val MoneeAmber: Color get() = if (MoneeThemeState.isDark) Color(0xFFFFD76A) else Color(0xFFB8860B)
 val MoneeYellowLight = Color(0xFFFFE866)
 
-val MoneeScreenBrush: Brush = Brush.verticalGradient(
-    0f to MoneeCream,
-    0.25f to Color.White,
-    1f to Color.White
-)
+val MoneeScreenBrush: Brush
+    get() =
+        Brush.verticalGradient(
+            0f to MoneeCream,
+            0.25f to if (MoneeThemeState.isDark) Color(0xFF1A1A1A) else Color.White,
+            1f to if (MoneeThemeState.isDark) Color(0xFF1A1A1A) else Color.White,
+        )
 
 // Hero cards (totals, summaries)
-val MoneeHeroBrush: Brush = Brush.linearGradient(
-    listOf(MoneeYellowSoft, Color(0xFFFFE27A))
-)
+val MoneeHeroBrush: Brush
+    get() = Brush.linearGradient(
+        listOf(MoneeYellowSoft, if (MoneeThemeState.isDark) Color(0xFF6A5818) else Color(0xFFFFE27A))
+    )
 
 // Primary buttons / selected chips
-val MoneeButtonBrush: Brush = Brush.horizontalGradient(
-    listOf(MoneeYellowLight, MoneeYellow)
-)
+val MoneeButtonBrush: Brush
+    get() = Brush.horizontalGradient(listOf(MoneeYellowLight, MoneeYellow))
 
 // "Settle" style confirmation buttons
 val MoneeGreenBrush: Brush = Brush.horizontalGradient(
     listOf(Color(0xFF8CCB7C), MoneeGreen)
 )
 
-val MoneeCardBorder = BorderStroke(1.dp, MoneeBorder)
+val MoneeCardBorder: BorderStroke get() = BorderStroke(1.dp, MoneeBorder)
 
 @Composable
 fun Modifier.moneeBackground(): Modifier =
@@ -94,7 +96,7 @@ fun MoneeGradientButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     brush: Brush = MoneeButtonBrush,
-    contentColor: Color = MoneeInk,
+    contentColor: Color = Color(0xFF2D2D2D),
     shape: Shape = RoundedCornerShape(50.dp),
     content: @Composable RowScope.() -> Unit
 ) {
@@ -141,7 +143,9 @@ fun MoneeChip(
         verticalAlignment = Alignment.CenterVertically
     ) {
         CompositionLocalProvider(
-            LocalContentColor provides (if (selected) MoneeInk else MoneeMuted)
+            LocalContentColor provides (
+                if (selected) Color(0xFF2D2D2D) else MoneeMuted
+            )
         ) {
             content()
         }
@@ -154,8 +158,8 @@ fun moneeTopInsets(): WindowInsets =
         .union(WindowInsets.displayCutout)
         .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
 // ---------- flat style used by Split Bill / Add Transaction ----------
-val MoneePageBg = Color(0xFFF5F7FC)
-val MoneeFieldBg = Color(0xFFEBF0FA)
+val MoneePageBg: Color get() = if (MoneeThemeState.isDark) Color(0xFF161616) else Color(0xFFF5F7FC)
+val MoneeFieldBg: Color get() = if (MoneeThemeState.isDark) Color(0xFF303030) else Color(0xFFEBF0FA)
 
 fun Modifier.moneeFlatBackground(): Modifier = background(MoneePageBg)
 
@@ -169,7 +173,7 @@ fun MoneeSectionCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color.White)
+            .background(MaterialTheme.colorScheme.surface)
             .padding(16.dp),
         content = content
     )

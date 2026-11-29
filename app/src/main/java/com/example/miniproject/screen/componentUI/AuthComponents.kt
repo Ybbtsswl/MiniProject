@@ -18,9 +18,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.miniproject.ui.theme.MoneeInk
 
 private val Yellow = Color(0xFFFFD447)
-private val Ink = Color(0xFF202020)
+private val Ink: Color get() = MoneeInk
 
 @Composable
 fun ModeButton(
@@ -35,7 +36,7 @@ fun ModeButton(
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.textButtonColors(
             containerColor = if (selected) Yellow else Color.Transparent,
-            contentColor = Ink
+            contentColor = if (selected) Color(0xFF202020) else Ink
         )
     ) {
         Text(

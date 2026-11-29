@@ -35,10 +35,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import com.example.miniproject.ui.theme.MoneeCream
+import com.example.miniproject.ui.theme.MoneeInk
+import com.example.miniproject.ui.theme.MoneeMuted
 
-private val Cream = Color(0xFFFFFBF2)
+private val Cream: Color get() = MoneeCream
 private val Yellow = Color(0xFFFFD447)
-private val Ink = Color(0xFF202020)
+private val Ink: Color get() = MoneeInk
 private const val OTP_WINDOW_SECONDS = 10 * 60
 
 @Composable
@@ -83,7 +86,7 @@ fun RegistrationOtpScreen(
         Spacer(Modifier.height(32.dp))
         Text("Verify your email", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Ink)
         Spacer(Modifier.height(10.dp))
-        Text("Enter the OTP sent to $email", color = Color(0xFF777777))
+        Text("Enter the OTP sent to $email", color = MoneeMuted)
         Spacer(Modifier.height(22.dp))
 
         OutlinedTextField(
@@ -102,7 +105,7 @@ fun RegistrationOtpScreen(
             } else {
                 "This OTP has expired. Request a new code."
             },
-            color = if (secondsRemaining > 0) Color(0xFF777777) else Color(0xFFB3261E),
+            color = if (secondsRemaining > 0) MoneeMuted else Color(0xFFB3261E),
             fontSize = 13.sp
         )
 
@@ -125,7 +128,7 @@ fun RegistrationOtpScreen(
             },
             modifier = Modifier.fillMaxWidth().height(54.dp),
             shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Yellow, contentColor = Ink)
+            colors = ButtonDefaults.buttonColors(containerColor = Yellow, contentColor = Color(0xFF202020))
         ) { Text(if (isLoading) "Verifying..." else "Verify OTP", fontWeight = FontWeight.Bold) }
 
         Button(

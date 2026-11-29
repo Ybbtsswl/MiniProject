@@ -39,12 +39,17 @@ import com.example.miniproject.screen.componentUI.ModeButton
 import com.example.miniproject.screen.componentUI.PasswordField
 import com.example.miniproject.data.AuthRequest
 import com.example.miniproject.repository.AuthOutcome
+import com.example.miniproject.ui.theme.MoneeCream
+import com.example.miniproject.ui.theme.MoneeInk
+import com.example.miniproject.ui.theme.MoneeMuted
+import com.example.miniproject.ui.theme.MoneeSurface
+import com.example.miniproject.ui.theme.MoneeYellowSoft
 import kotlinx.coroutines.launch
 
-private val Cream = Color(0xFFFFFBF2)
+private val Cream: Color get() = MoneeCream
 private val Yellow = Color(0xFFFFD447)
-private val Ink = Color(0xFF202020)
-private val Muted = Color(0xFF777777)
+private val Ink: Color get() = MoneeInk
+private val Muted: Color get() = MoneeMuted
 private val EmailPattern = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
 
 @Composable
@@ -77,7 +82,7 @@ fun AuthScreen(
                 .align(Alignment.TopEnd)
                 .padding(18.dp)
                 .clip(CircleShape)
-                .background(Color(0xFFFFF5D2))
+                .background(MoneeYellowSoft)
         )
 
         Box(
@@ -85,7 +90,7 @@ fun AuthScreen(
                 .size(240.dp)
                 .align(Alignment.BottomStart)
                 .clip(CircleShape)
-                .background(Color(0xFFFFF1C2))
+                .background(MoneeYellowSoft)
         )
 
         Column(
@@ -119,7 +124,7 @@ fun AuthScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White)
+                    .background(MoneeSurface)
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -301,7 +306,7 @@ fun AuthScreen(
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Yellow,
-                    contentColor = Ink
+                    contentColor = Color(0xFF202020)
                 )
             ) {
                 Text(
@@ -364,7 +369,7 @@ fun WelcomeScreen(onSignOut: () -> Unit,
                     .height(54.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Yellow,
-                    contentColor = Ink
+                    contentColor = Color(0xFF202020)
                 ),
                 shape = RoundedCornerShape(16.dp)
             ) {
@@ -379,7 +384,7 @@ fun WelcomeScreen(onSignOut: () -> Unit,
                 onClick = onSignOut,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Yellow,
-                    contentColor = Ink
+                    contentColor = Color(0xFF202020)
                 ),
                 shape = RoundedCornerShape(16.dp)
             ) {

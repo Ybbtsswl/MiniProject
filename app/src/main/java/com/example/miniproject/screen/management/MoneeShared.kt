@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import com.example.miniproject.ui.theme.MoneeYellow
 import com.example.miniproject.ui.theme.MoneeYellowLight
 import com.example.miniproject.ui.theme.MoneeYellowSoft
+import com.example.miniproject.ui.theme.MoneeThemeState
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -32,32 +33,32 @@ import java.util.Locale
 // 1. DESIGN TOKENS & YELLOW/GOLD THEME PALETTE
 // ============================================================================
 object MoneeColors {
-    val BrandYellow = MoneeYellowLight
-    val BrandGold = MoneeYellow
+    val BrandYellow: Color get() = MoneeYellowLight
+    val BrandGold: Color get() = MoneeYellow
     val BrandDeep = Color(0xFFE2B72F)
     val BrandDarkGold = Color(0xFFA16207)
-    val BrandSoft = MoneeYellowSoft
-    val BrandLight = Color(0xFFFFFBEB)
-    val BrandBadgeBg = MoneeYellowSoft
+    val BrandSoft: Color get() = MoneeYellowSoft
+    val BrandLight: Color get() = if (MoneeThemeState.isDark) Color(0xFF39331C) else Color(0xFFFFFBEB)
+    val BrandBadgeBg: Color get() = MoneeYellowSoft
 
-    val SurfaceBg = Color(0xFFF5F7FA)
-    val CardWhite = Color(0xFFFFFFFF)
-    val InkDark = Color(0xFF0F172A)
-    val Slate700 = Color(0xFF334155)
-    val Slate500 = Color(0xFF64748B)
-    val Slate400 = Color(0xFF94A3B8)
-    val Slate200 = Color(0xFFE2E8F0)
-    val Slate100 = Color(0xFFF1F5F9)
+    val SurfaceBg: Color get() = if (MoneeThemeState.isDark) Color(0xFF171717) else Color(0xFFF5F7FA)
+    val CardWhite: Color get() = if (MoneeThemeState.isDark) Color(0xFF282828) else Color(0xFFFFFFFF)
+    val InkDark: Color get() = if (MoneeThemeState.isDark) Color(0xFFF4F4F5) else Color(0xFF0F172A)
+    val Slate700: Color get() = if (MoneeThemeState.isDark) Color(0xFFE4E4E7) else Color(0xFF334155)
+    val Slate500: Color get() = if (MoneeThemeState.isDark) Color(0xFFC4C4CC) else Color(0xFF64748B)
+    val Slate400: Color get() = if (MoneeThemeState.isDark) Color(0xFFA1A1AA) else Color(0xFF94A3B8)
+    val Slate200: Color get() = if (MoneeThemeState.isDark) Color(0xFF52525B) else Color(0xFFE2E8F0)
+    val Slate100: Color get() = if (MoneeThemeState.isDark) Color(0xFF3F3F46) else Color(0xFFF1F5F9)
 
     val WarningOrange = Color(0xFFF97316)
-    val WarningBg = Color(0xFFFFF7ED)
-    val WarningBorder = Color(0xFFFED7AA)
-    val WarningText = Color(0xFF9A3412)
+    val WarningBg: Color get() = if (MoneeThemeState.isDark) Color(0xFF422B16) else Color(0xFFFFF7ED)
+    val WarningBorder: Color get() = if (MoneeThemeState.isDark) Color(0xFF8A5A24) else Color(0xFFFED7AA)
+    val WarningText: Color get() = if (MoneeThemeState.isDark) Color(0xFFFFC078) else Color(0xFF9A3412)
 
     val DangerRed = Color(0xFFEF4444)
-    val DangerBg = Color(0xFFFEF2F2)
-    val DangerBorder = Color(0xFFFECACA)
-    val DangerText = Color(0xFF991B1B)
+    val DangerBg: Color get() = if (MoneeThemeState.isDark) Color(0xFF442020) else Color(0xFFFEF2F2)
+    val DangerBorder: Color get() = if (MoneeThemeState.isDark) Color(0xFF8C3A3A) else Color(0xFFFECACA)
+    val DangerText: Color get() = if (MoneeThemeState.isDark) Color(0xFFFFA0A0) else Color(0xFF991B1B)
 
     val InfoBlue = Color(0xFF3B82F6)
     val InfoBg = Color(0xFFEFF6FF)

@@ -49,6 +49,7 @@ import com.example.miniproject.ui.theme.MoneeMuted
 import com.example.miniproject.ui.theme.MoneeRed
 import com.example.miniproject.ui.theme.MoneeYellow
 import com.example.miniproject.ui.theme.MoneeYellowSoft
+import com.example.miniproject.ui.theme.MoneeSurface
 import com.example.miniproject.ui.theme.moneeBackground
 import com.example.miniproject.ui.theme.moneeCardColors
 import com.example.miniproject.ui.theme.moneeFieldColors
@@ -384,7 +385,7 @@ fun ExpenseScreen(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .background(
-                    Brush.verticalGradient(listOf(Color.Transparent, Color.White))
+                    Brush.verticalGradient(listOf(Color.Transparent, MoneeSurface))
                 )
                 .navigationBarsPadding()          // stay clear of the gesture / nav bar
                 .padding(top = 24.dp, bottom = 16.dp)
@@ -472,7 +473,7 @@ private fun CategoryBar(label: String, amount: Double, total: Double) {
                 .fillMaxWidth()
                 .height(6.dp)
                 .clip(RoundedCornerShape(3.dp))
-                .background(Color.White.copy(alpha = 0.8f))
+                .background(MoneeSurface.copy(alpha = 0.92f))
         ) {
             Box(
                 modifier = Modifier

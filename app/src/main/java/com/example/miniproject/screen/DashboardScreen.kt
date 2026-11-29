@@ -41,6 +41,7 @@ import com.example.miniproject.ui.theme.MoneeMuted
 import com.example.miniproject.ui.theme.MoneeRed
 import com.example.miniproject.ui.theme.MoneeYellow
 import com.example.miniproject.ui.theme.MoneeYellowSoft
+import com.example.miniproject.ui.theme.MoneeSurface
 import com.example.miniproject.ui.theme.moneeBackground
 import com.example.miniproject.ui.theme.moneeHero
 import java.text.NumberFormat
@@ -50,7 +51,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.abs
 
-private val CardColor = Color.White
+private val CardColor: Color get() = MoneeSurface
 private val IncomeOrange = Color(0xFFFF8A1F)
 
 @Composable

@@ -47,6 +47,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import com.example.miniproject.ui.theme.MoneeYellowSoft
+import com.example.miniproject.ui.theme.MoneeSurface
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.time.LocalDate
@@ -157,7 +158,7 @@ fun IncomeScreen(
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        colors = CardDefaults.cardColors(containerColor = MoneeSurface),
                         border = BorderStroke(1.dp, MoneeBorder)
                     ) {
                         Row(
@@ -202,7 +203,7 @@ fun IncomeScreen(
             Spacer(modifier = Modifier.height(12.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(tabNames) { tab ->
-                    Surface(onClick = { selectedTab = tab }, shape = RoundedCornerShape(18.dp), color = if (selectedTab == tab) MoneeYellow else Color.White) {
+                    Surface(onClick = { selectedTab = tab }, shape = RoundedCornerShape(18.dp), color = if (selectedTab == tab) MoneeYellow else MoneeSurface) {
                         Text(tab, color = MoneeInk, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
                     }
                 }
@@ -251,7 +252,7 @@ fun IncomeScreen(
 
         Box(
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.White)))
+                .background(Brush.verticalGradient(listOf(Color.Transparent, MoneeSurface)))
                 .navigationBarsPadding().padding(top = 24.dp, bottom = 16.dp)
         ) {
             MoneeGradientButton(
@@ -345,7 +346,7 @@ private fun IncomeCategoryBar(label: String, amount: Double, total: Double) {
             Text(formatIncomeAmount(amount), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MoneeInk)
         }
         Spacer(modifier = Modifier.height(4.dp))
-        Box(modifier = Modifier.fillMaxWidth().height(8.dp).background(Color.White, RoundedCornerShape(8.dp))) {
+        Box(modifier = Modifier.fillMaxWidth().height(8.dp).background(MoneeSurface, RoundedCornerShape(8.dp))) {
             Box(modifier = Modifier.fillMaxWidth(percentage / 100f).fillMaxHeight().background(MoneeButtonBrush, RoundedCornerShape(8.dp)))
         }
     }
@@ -356,7 +357,7 @@ private fun IncomeItemRow(income: Income, categoryName: String, categoryIcon: St
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = MoneeSurface),
         border = BorderStroke(1.dp, MoneeBorder)
     ) {
         Row(
