@@ -54,6 +54,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0")
     implementation("androidx.navigation:navigation-compose:2.8.5")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
 
     // Supabase (BOM manages the module versions)
     implementation(platform("io.github.jan-tennert.supabase:bom:3.6.0"))

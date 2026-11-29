@@ -13,6 +13,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -20,6 +21,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.example.miniproject.repository.AuthRepository
+import com.example.miniproject.notification.BudgetNotificationScheduler
 import com.example.miniproject.screen.*
 import com.example.miniproject.screen.auth.AuthScreen
 import com.example.miniproject.screen.auth.RegistrationOtpScreen
@@ -196,6 +198,10 @@ fun AppNavHost(
 
         composable(Screen.Dashboard.route) { dashboardEntry ->
             val userId = supabaseClient.auth.currentUserOrNull()?.id
+            val context = LocalContext.current
+            LaunchedEffect(userId) {
+                userId?.let { BudgetNotificationScheduler.scheduleDailyCheck(context, it) }
+            }
             val requestedTab by
                 dashboardEntry.savedStateHandle
                     .getStateFlow("dashboard_tab", 0)
