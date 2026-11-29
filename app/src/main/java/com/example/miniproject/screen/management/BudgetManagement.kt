@@ -598,8 +598,8 @@ fun BudgetCardItem(
                 }
                 Box(
                     modifier =
-                        Modifier.size(26.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                        Modifier.size(22.dp)
+                            .clip(RoundedCornerShape(7.dp))
                             .background(MoneeColors.DangerBg)
                             .clickable(onClick = onDelete),
                     contentAlignment = Alignment.Center,
@@ -608,7 +608,7 @@ fun BudgetCardItem(
                         Icons.Default.Delete,
                         contentDescription = "Delete",
                         tint = MoneeColors.DangerRed,
-                        modifier = Modifier.size(12.dp),
+                        modifier = Modifier.size(10.dp),
                     )
                 }
             }
