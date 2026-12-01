@@ -69,6 +69,9 @@ sealed class Screen(val route: String) {
     object AddSplitBill : Screen("add_split_bill/{userId}") {
         fun createRoute(userId: String) = "add_split_bill/$userId"
     }
+    object EditSplitBill : Screen("edit_split_bill/{userId}/{billId}") {
+        fun createRoute(userId: String, billId: String) = "edit_split_bill/$userId/$billId"
+    }
     object SplitBillDetail : Screen("split_bill_detail/{billId}") {
         fun createRoute(billId: String) = "split_bill_detail/$billId"
     }
@@ -440,6 +443,29 @@ fun AppNavHost(
         }
 
         composable(
+            route = Screen.EditSplitBill.route,
+            arguments = listOf(
+                navArgument("userId") { type = NavType.StringType },
+                navArgument("billId") { type = NavType.StringType }
+            )
+        ) { backStackEntry ->
+            val userId = backStackEntry.arguments?.getString("userId")!!
+            val billId = backStackEntry.arguments?.getString("billId")!!
+
+            AddSplitBillScreen(
+                userId = userId,
+                viewModel = splitBillViewModel,
+                editBillId = billId,
+                onBack = { navController.popBackStack() },
+                onSuccess = {
+                    splitBillViewModel.loadBills(userId)
+                    navController.previousBackStackEntry?.savedStateHandle?.set("refresh_bill", true)
+                    navController.popBackStack()   // back to the detail screen
+                }
+            )
+        }
+
+        composable(
             route = Screen.SplitBillDetail.route,
             arguments = listOf(
                 navArgument("billId") { type = NavType.StringType }
@@ -466,6 +492,16 @@ fun AppNavHost(
 
             LaunchedEffect(billId) { reload(refreshList = false) }
 
+            // coming back from the edit screen: reload so the saved changes show
+            val refreshFlag by backStackEntry.savedStateHandle
+                .getStateFlow("refresh_bill", false).collectAsState()
+            LaunchedEffect(refreshFlag) {
+                if (refreshFlag) {
+                    reload(refreshList = false)
+                    backStackEntry.savedStateHandle["refresh_bill"] = false
+                }
+            }
+
             when {
                 isLoading -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -482,6 +518,16 @@ fun AppNavHost(
                         currentUserId = userId ?: "",
                         errorMessage = uiState.error,
                         onBack = { navController.popBackStack() },
+                        onEdit = {
+                            userId?.let { navController.navigate(Screen.EditSplitBill.createRoute(it, billId)) }
+                        },
+                        onDelete = {
+                            if (userId != null) {
+                                splitBillViewModel.deleteBill(billId, userId, java.time.LocalDate.now()) {
+                                    navController.popBackStack()
+                                }
+                            }
+                        },
                         onSettleMember = { memberId ->
                             splitBillViewModel.settleMember(billId, memberId, userId) {
                                 reload(refreshList = true)

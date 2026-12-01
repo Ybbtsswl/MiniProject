@@ -67,9 +67,42 @@ import java.util.UUID
 data class ExpenseItemState(
     val item: SplitItem,
     val assignedMemberIds: List<String>,
-    val splitMode: String,                 // "equal" | "custom"
-    val percentages: Map<String, Double>
+    val splitMode: String,                 // "equal" | "custom" (= percentage) | "amount"
+    val percentages: Map<String, Double>,
+    val amounts: Map<String, Double> = emptyMap()
 )
+
+// Each assignee's share of one item (before SST / service charge)
+private fun itemShares(st: ExpenseItemState): Map<String, Double> {
+    val ids = st.assignedMemberIds
+    if (ids.isEmpty()) return emptyMap()
+    val total = st.item.amount * st.item.quantity
+    return when (st.splitMode) {
+        "amount" -> ids.associateWith { st.amounts[it] ?: 0.0 }
+        "custom" -> ids.associateWith { total * (st.percentages[it] ?: 0.0) / 100.0 }
+        else -> ids.associateWith { total / ids.size }
+    }
+}
+
+// An item can only be saved when its split adds up
+private fun isSplitValid(st: ExpenseItemState): Boolean {
+    if (st.assignedMemberIds.isEmpty()) return false
+    val total = st.item.amount * st.item.quantity
+    return when (st.splitMode) {
+        "amount" -> kotlin.math.abs(itemShares(st).values.sum() - total) <= 0.01
+        "custom" -> st.assignedMemberIds.sumOf { st.percentages[it] ?: 0.0 } in 99.9..100.1
+        else -> true
+    }
+}
+
+// Equal amounts rounded to cents; the leftover cents go to the first people
+private fun equalAmounts(ids: List<String>, total: Double): Map<String, Double> {
+    if (ids.isEmpty()) return emptyMap()
+    val cents = Math.round(total * 100)
+    val base = cents / ids.size
+    val extra = (cents % ids.size).toInt()
+    return ids.mapIndexed { i, id -> id to (base + if (i < extra) 1 else 0) / 100.0 }.toMap()
+}
 
 data class TempParticipant(
     val id: String,
@@ -101,7 +134,8 @@ fun AddSplitBillScreen(
     userId: String,
     viewModel: SplitBillViewModel,
     onBack: () -> Unit,
-    onSuccess: () -> Unit
+    onSuccess: () -> Unit,
+    editBillId: String? = null            // set = edit this bill instead of creating a new one
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
@@ -130,6 +164,76 @@ fun AddSplitBillScreen(
     var serviceChargePercent by remember { mutableStateOf("10") }
     var scanNotes by remember { mutableStateOf<List<String>>(emptyList()) }
     var scanError by remember { mutableStateOf<String?>(null) }
+
+    // ----- edit mode: load the saved bill into the form -----
+    val isEdit = editBillId != null
+    var editLoaded by remember { mutableStateOf(!isEdit) }
+    var editBill by remember { mutableStateOf<SplitBill?>(null) }
+    var paidKeys by remember { mutableStateOf(setOf<String>()) }   // people who already paid (userId or name)
+    var editError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(editBillId) {
+        if (editBillId == null) return@LaunchedEffect
+        viewModel.loadBillDetail(editBillId)
+            .onSuccess { d ->
+                editBill = d.bill
+                billTitle = d.bill.title
+
+                val me = d.members.firstOrNull { it.userId == userId }
+                    ?: d.members.firstOrNull { it.isMe }
+                fun pid(m: SplitMember): String =
+                    if (m.splitMemberId == me?.splitMemberId) "m_$userId"
+                    else m.userId ?: "n_${m.splitMemberId}"
+
+                val ordered = listOfNotNull(me) + d.members.filter { it.splitMemberId != me?.splitMemberId }
+                participants = ordered.map { m ->
+                    TempParticipant(
+                        id = pid(m),
+                        name = if (m.splitMemberId == me?.splitMemberId) "You" else m.name,
+                        isUser = m.userId != null,
+                        userId = m.userId
+                    )
+                }
+                val idMap = d.members.associate { it.splitMemberId to pid(it) }
+
+                paidKeys = d.members
+                    .filter { it.splitMemberId != me?.splitMemberId }
+                    .filter { m ->
+                        val mine = d.allocations.filter { it.splitMemberId == m.splitMemberId }
+                        mine.isNotEmpty() && mine.all { it.isPaid }
+                    }
+                    .map { it.userId ?: it.name }
+                    .toSet()
+
+                expenseItems = d.items.map { item ->
+                    val allocs = d.allocations.filter { it.splitItemId == item.splitItemId }
+                    val mode = allocs.firstOrNull()?.contributionType ?: "equal"
+                    // contributionValue is a percentage, or the RM amount in amount mode
+                    val values = allocs.mapNotNull { a ->
+                        idMap[a.splitMemberId]?.let { id -> id to (a.contributionValue ?: 0.0) }
+                    }.toMap()
+                    val itemTotal = item.amount * item.quantity
+                    ExpenseItemState(
+                        item = item,
+                        assignedMemberIds = allocs.mapNotNull { idMap[it.splitMemberId] },
+                        splitMode = mode,
+                        percentages = if (mode == "amount")
+                            values.mapValues { if (itemTotal > 0) it.value / itemTotal * 100.0 else 0.0 }
+                        else values,
+                        amounts = if (mode == "amount") values else emptyMap()
+                    )
+                }
+
+                // Tax and service charge are not stored separately: show them as one combined %
+                val sub = d.items.sumOf { it.amount * it.quantity }
+                val extra = if (sub > 0) (d.bill.totalAmount / sub - 1.0) * 100.0 else 0.0
+                sstPercent = String.format(java.util.Locale.US, "%.4f", extra.coerceAtLeast(0.0))
+                    .trimEnd('0').trimEnd('.').ifEmpty { "0" }
+                serviceChargePercent = "0"
+            }
+            .onFailure { editError = it.message ?: "Could not load the bill" }
+        editLoaded = true
+    }
 
     // Pre-fill the form from a scanned receipt. Nothing is saved: the user reviews and edits first.
     fun applyReceipt(r: ReceiptData) {
@@ -210,12 +314,8 @@ fun AddSplitBillScreen(
     val shareByMember: Map<String, Double> = run {
         val result = mutableMapOf<String, Double>()
         expenseItems.forEach { st ->
-            val ids = st.assignedMemberIds
-            if (ids.isEmpty()) return@forEach
-            val itemTotal = st.item.amount * st.item.quantity
-            ids.forEach { id ->
-                val pct = if (st.splitMode == "equal") 100.0 / ids.size else (st.percentages[id] ?: 0.0)
-                result[id] = (result[id] ?: 0.0) + itemTotal * pct / 100.0 * taxFactor
+            itemShares(st).forEach { (id, share) ->
+                result[id] = (result[id] ?: 0.0) + share * taxFactor
             }
         }
         result
@@ -228,14 +328,20 @@ fun AddSplitBillScreen(
             expenseItems.all {
                 it.item.description.isNotBlank() &&
                         it.item.amount > 0 &&
-                        it.assignedMemberIds.isNotEmpty()
+                        isSplitValid(it)
             } &&
+            editLoaded &&
             !uiState.isCreating
 
     fun createBill() {
         if (!canCreate) return
 
-        val newBill = SplitBill(
+        val existing = editBill
+        val newBill = existing?.copy(
+            title = billTitle,
+            totalAmount = totalAmount,
+            participantCount = participants.size
+        ) ?: SplitBill(
             splitBillId = UUID.randomUUID().toString(),
             title = billTitle,
             totalAmount = totalAmount,
@@ -266,40 +372,60 @@ fun AddSplitBillScreen(
 
         val allocations = mutableListOf<SplitAllocation>()
         expenseItems.forEach { state ->
-            val itemTotal = state.item.amount * state.item.quantity
             val ids = state.assignedMemberIds
-            val pcts: Map<String, Double> =
-                if (state.splitMode == "equal") ids.associateWith { 100.0 / ids.size }
-                else ids.associateWith { state.percentages[it] ?: 0.0 }
 
-            pcts.forEach { (memberId, percent) ->
+            itemShares(state).forEach { (memberId, share) ->
+                // stored value: the percentage, or the RM amount in amount mode
+                val stored = when (state.splitMode) {
+                    "amount" -> share
+                    "custom" -> state.percentages[memberId] ?: 0.0
+                    else -> 100.0 / ids.size
+                }
+                // keep "paid" for people who already settled when editing a bill
+                val person = participants.first { it.id == memberId }
+                val alreadyPaid = isEdit && (person.userId ?: person.name) in paidKeys
                 allocations.add(
                     SplitAllocation(
                         splitAllocationId = UUID.randomUUID().toString(),
                         splitItemId = state.item.splitItemId,
                         splitMemberId = memberIdMap.getValue(memberId),
-                        shareAmount = itemTotal * percent / 100.0 * taxFactor,
-                        isPaid = false,
+                        shareAmount = share * taxFactor,
+                        isPaid = alreadyPaid,
                         paidAt = null,
                         payerId = null,
                         contributionType = state.splitMode,
-                        contributionValue = percent
+                        contributionValue = stored
                     )
                 )
             }
         }
 
-        viewModel.createSplitBill(
-            bill = newBill,
-            members = members,
-            items = items,
-            allocations = allocations,
-            onSuccess = {
-                Toast.makeText(context, "Split bill created", Toast.LENGTH_SHORT).show()
-                onSuccess()
-            },
-            onError = { }
-        )
+        if (editBillId != null) {
+            viewModel.updateSplitBill(
+                billId = editBillId,
+                bill = newBill,
+                members = members,
+                items = items,
+                allocations = allocations,
+                onSuccess = {
+                    Toast.makeText(context, "Split bill updated", Toast.LENGTH_SHORT).show()
+                    onSuccess()
+                },
+                onError = { }
+            )
+        } else {
+            viewModel.createSplitBill(
+                bill = newBill,
+                members = members,
+                items = items,
+                allocations = allocations,
+                onSuccess = {
+                    Toast.makeText(context, "Split bill created", Toast.LENGTH_SHORT).show()
+                    onSuccess()
+                },
+                onError = { }
+            )
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize().moneeBackground()) {
@@ -307,7 +433,7 @@ fun AddSplitBillScreen(
             containerColor = Color.Transparent,
             topBar = {
                 TopAppBar(
-                    title = { Text("Create Split Bill") },
+                    title = { Text(if (isEdit) "Edit Split Bill" else "Create Split Bill") },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
@@ -323,6 +449,13 @@ fun AddSplitBillScreen(
                 )
             }
         ) { padding ->
+            if (!editLoaded) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    contentAlignment = Alignment.Center
+                ) { CircularProgressIndicator(color = MoneeAmber) }
+                return@Scaffold
+            }
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -650,11 +783,15 @@ fun AddSplitBillScreen(
                         if (uiState.isCreating) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MoneeInk, strokeWidth = 2.dp)
                         } else {
-                            Text("✓ Create Split Bill", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Text(
+                                if (isEdit) "✓ Save Changes" else "✓ Create Split Bill",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp
+                            )
                         }
                     }
 
-                    uiState.error?.let { error ->
+                    (editError ?: uiState.error)?.let { error ->
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
@@ -1357,7 +1494,8 @@ fun ExpenseItemCard(
                                     itemState.copy(
                                         assignedMemberIds = newAssignees,
                                         splitMode = "equal",
-                                        percentages = equalPercentages(newAssignees)
+                                        percentages = equalPercentages(newAssignees),
+                                        amounts = emptyMap()
                                     )
                                 )
                             }
@@ -1382,7 +1520,7 @@ fun ExpenseItemCard(
                             )
                         )
                     }
-                ) { Text("Equal Split", fontSize = 13.sp) }
+                ) { Text("Equal", fontSize = 13.sp) }
                 MoneeChip(
                     selected = itemState.splitMode == "custom",
                     onClick = {
@@ -1391,7 +1529,17 @@ fun ExpenseItemCard(
                             else equalPercentages(assignees)
                         onUpdate(itemState.copy(splitMode = "custom", percentages = pcts))
                     }
-                ) { Text("Custom %", fontSize = 13.sp) }
+                ) { Text("Percent", fontSize = 13.sp) }
+                MoneeChip(
+                    selected = itemState.splitMode == "amount",
+                    onClick = {
+                        // start from an equal split in RM; the user then adjusts the amounts
+                        val amts =
+                            if (assignees.all { itemState.amounts.containsKey(it) }) itemState.amounts
+                            else equalAmounts(assignees, itemTotal)
+                        onUpdate(itemState.copy(splitMode = "amount", amounts = amts))
+                    }
+                ) { Text("Amount", fontSize = 13.sp) }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -1412,6 +1560,76 @@ fun ExpenseItemCard(
                             color = MoneeAmber
                         )
                     }
+                }
+            } else if (itemState.splitMode == "amount") {
+                val assigned = assignees.sumOf { itemState.amounts[it] ?: 0.0 }
+                val remaining = itemTotal - assigned
+
+                assignees.forEach { memberId ->
+                    val member = participants.find { it.id == memberId }
+                    val amt = itemState.amounts[memberId] ?: 0.0
+                    val pct = if (itemTotal > 0) amt / itemTotal * 100.0 else 0.0
+                    // Keyed on id only so typing "5." isn't overwritten by "5.00"
+                    var textValue by remember(itemId, memberId) {
+                        mutableStateOf(String.format("%.2f", amt))
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(member?.name ?: "", modifier = Modifier.weight(1f))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = textValue,
+                                onValueChange = { newText ->
+                                    if (newText.matches(DECIMAL_REGEX)) {
+                                        textValue = newText
+                                        val newAmt = newText.toDoubleOrNull() ?: 0.0
+                                        onUpdate(
+                                            itemState.copy(
+                                                amounts = itemState.amounts + (memberId to newAmt)
+                                            )
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.width(130.dp),
+                                prefix = { Text("RM ") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                shape = RoundedCornerShape(8.dp),
+                                textStyle = TextStyle(fontSize = 14.sp),
+                                colors = moneeFieldColors()
+                            )
+                            Text(
+                                "%.1f%%".format(pct),
+                                modifier = Modifier.width(52.dp),
+                                textAlign = TextAlign.End,
+                                fontSize = 13.sp,
+                                color = MoneeMuted
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                val ok = kotlin.math.abs(remaining) <= 0.01
+                Text(
+                    "Assigned: RM %.2f of RM %.2f".format(assigned, itemTotal),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (ok) MoneeMuted else MaterialTheme.colorScheme.error
+                )
+                if (!ok) {
+                    Text(
+                        if (remaining > 0) "⚠️ RM %.2f still to assign".format(remaining)
+                        else "⚠️ RM %.2f over the item total".format(-remaining),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             } else {
                 val totalPct = assignees.sumOf { itemState.percentages[it] ?: 0.0 }

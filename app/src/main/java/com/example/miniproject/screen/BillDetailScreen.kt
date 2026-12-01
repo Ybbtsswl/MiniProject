@@ -9,6 +9,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,7 +31,9 @@ import com.example.miniproject.ui.theme.MoneeGradientButton
 import com.example.miniproject.ui.theme.MoneeGreen
 import com.example.miniproject.ui.theme.MoneeGreenBrush
 import com.example.miniproject.ui.theme.MoneeInk
+import com.example.miniproject.ui.theme.MoneeCream
 import com.example.miniproject.ui.theme.MoneeMuted
+import com.example.miniproject.ui.theme.MoneeRed
 import com.example.miniproject.ui.theme.MoneeYellow
 import com.example.miniproject.ui.theme.moneeBackground
 import com.example.miniproject.ui.theme.moneeCardColors
@@ -73,6 +77,8 @@ fun SplitBillDetailScreen(
     currentUserId: String = "",
     errorMessage: String? = null,
     onBack: () -> Unit = {},
+    onEdit: () -> Unit = {},                  // creator only, while the bill is not settled
+    onDelete: () -> Unit = {},                // creator only
     onSettleMember: (String) -> Unit = {},   // memberId -> marks all of their shares paid
     onSettleBill: () -> Unit = {}
 ) {
@@ -102,6 +108,11 @@ fun SplitBillDetailScreen(
 
     val isBillSettled = splitBill.status.equals("SETTLED", ignoreCase = true)
 
+    // Only the creator (the payer) can edit, delete or settle the bill.
+    // Participants can view it and mark their own share as paid.
+    val isCreator = currentUserId.isNotEmpty() && payer?.userId == currentUserId
+    var showDeleteDialog by remember { mutableStateOf(false) }
+
     val others = members.filter { it.splitMemberId != payer?.splitMemberId }
     val pendingOthers = others.count { m ->
         allocations.filter { it.splitMemberId == m.splitMemberId }.any { !it.isPaid }
@@ -124,6 +135,18 @@ fun SplitBillDetailScreen(
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    actions = {
+                        if (isCreator) {
+                            if (!isBillSettled) {
+                                IconButton(onClick = onEdit) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Edit bill")
+                                }
+                            }
+                            IconButton(onClick = { showDeleteDialog = true }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete bill", tint = MoneeRed)
+                            }
                         }
                     },
                     windowInsets = moneeTopInsets(),
@@ -173,7 +196,7 @@ fun SplitBillDetailScreen(
                         allocations = allocations,
                         currentMemberId = currentMemberId,
                         payerMemberId = payer?.splitMemberId,
-                        canMarkOthersPaid = isPayer && !isBillSettled,
+                        canMarkOthersPaid = isCreator && !isBillSettled,
                         onMarkPaid = markPaid
                     )
                 }
@@ -182,7 +205,7 @@ fun SplitBillDetailScreen(
                     YourSettlementSection(
                         isBillSettled = isBillSettled,
                         isMember = currentMemberId != null,
-                        isPayer = isPayer,
+                        isPayer = isCreator,
                         payerName = payerName,
                         myShare = myShare,
                         isSettled = isSettled,
@@ -195,6 +218,29 @@ fun SplitBillDetailScreen(
                 item { Spacer(modifier = Modifier.height(24.dp)) }
             }
         }
+    }
+
+    if (showDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            containerColor = MoneeCream,
+            title = { Text("Delete split bill?", fontWeight = FontWeight.SemiBold) },
+            text = { Text("\"${splitBill.title}\" will be removed for everyone. This can't be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteDialog = false
+                    onDelete()
+                    Toast.makeText(context, "Split bill deleted", Toast.LENGTH_SHORT).show()
+                }) {
+                    Text("Delete", color = MoneeRed, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }) {
+                    Text("Cancel", color = MoneeMuted)
+                }
+            }
+        )
     }
 }
 

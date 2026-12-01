@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
@@ -45,6 +47,7 @@ import com.example.miniproject.repository.IncomeRepository
 import com.example.miniproject.repository.ProfileRepository
 import com.example.miniproject.ui.theme.MoneeAmber
 import com.example.miniproject.ui.theme.MoneeBorder
+import com.example.miniproject.ui.theme.MoneeCream
 import com.example.miniproject.ui.theme.MoneeButtonBrush
 import com.example.miniproject.ui.theme.MoneeInk
 import com.example.miniproject.ui.theme.MoneeMuted
@@ -57,6 +60,7 @@ import com.example.miniproject.ui.theme.moneeHero
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -185,20 +189,16 @@ private fun DashboardContent(
     onReports: () -> Unit,
     onSeeAllTransactions: () -> Unit
 ) {
-    val currentMonth = LocalDate.now().toString().substring(0, 7)
-    val monthlyExpenses = expenses
-        .filter { it.date.startsWith(currentMonth) }
-        .sumOf { it.amount }
-    val income = incomes
-        .filter { it.incomeDate.startsWith(currentMonth) }
-        .sumOf { it.amount }
-    val balance = income - monthlyExpenses
+    // Total balance is OVERALL: every income minus every expense up to today (not just this month)
+    val todayKey = LocalDate.now().toString()
+    val monthStartKey = LocalDate.now().withDayOfMonth(1).toString()
+    val balance = incomes.filter { it.incomeDate.take(10) <= todayKey }.sumOf { it.amount } -
+            expenses.filter { it.date.take(10) <= todayKey }.sumOf { it.amount }
 
-    // Real change vs last month's balance (income - expenses)
-    val prevMonth = LocalDate.now().minusMonths(1).toString().substring(0, 7)
-    val prevIncome = incomes.filter { it.incomeDate.startsWith(prevMonth) }.sumOf { it.amount }
-    val prevExpenses = expenses.filter { it.date.startsWith(prevMonth) }.sumOf { it.amount }
-    val prevBalance = prevIncome - prevExpenses
+    // Change vs last month = overall balance now compared with the overall balance
+    // at the end of last month (everything before the 1st of this month)
+    val prevBalance = incomes.filter { it.incomeDate.take(10) < monthStartKey }.sumOf { it.amount } -
+            expenses.filter { it.date.take(10) < monthStartKey }.sumOf { it.amount }
     val balanceChange: Double? =
         if (prevBalance != 0.0) (balance - prevBalance) / abs(prevBalance) * 100 else null
 
@@ -215,7 +215,7 @@ private fun DashboardContent(
         Spacer(modifier = Modifier.height(22.dp))
         BalanceCard(balance = balance, change = balanceChange)
         Spacer(modifier = Modifier.height(18.dp))
-        MonthlyOverview(income = income, expenses = monthlyExpenses, allExpenses = expenses, allIncomes = incomes)
+        MonthlyOverview(allExpenses = expenses, allIncomes = incomes)
         Spacer(modifier = Modifier.height(24.dp))
 
         QuickActionGrid(
@@ -321,12 +321,17 @@ private fun BalanceCard(balance: Double, change: Double?) {
 }
 
 @Composable
-private fun MonthlyOverview(
-    income: Double, expenses: Double,
-    allExpenses: List<Expense>, allIncomes: List<Income>
-) {
+private fun MonthlyOverview(allExpenses: List<Expense>, allIncomes: List<Income>) {
     val shape = RoundedCornerShape(22.dp)
-    val monthLabel = remember { LocalDate.now().format(DateTimeFormatter.ofPattern("MMMM yyyy")) }
+
+    // The month shown here can be changed by tapping the month label
+    val currentMonth = remember { YearMonth.now() }
+    var selectedKey by rememberSaveable { mutableStateOf(currentMonth.toString()) }   // "yyyy-MM"
+    var showPicker by remember { mutableStateOf(false) }
+    val month = YearMonth.parse(selectedKey)
+    val monthLabel = month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH))
+    val expenses = allExpenses.filter { it.date.startsWith(selectedKey) }.sumOf { it.amount }
+    val income = allIncomes.filter { it.incomeDate.startsWith(selectedKey) }.sumOf { it.amount }
 
     Column(
         modifier = Modifier
@@ -341,13 +346,17 @@ private fun MonthlyOverview(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = "This Month", color = MoneeInk, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = if (month == currentMonth) "This Month" else "Monthly Summary",
+                color = MoneeInk, fontSize = 16.sp, fontWeight = FontWeight.Bold
+            )
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(16.dp))
                     .background(MoneeYellowSoft)
+                    .clickable(role = Role.Button) { showPicker = true }
                     .padding(horizontal = 10.dp, vertical = 5.dp)
-            ) { Text(text = monthLabel, color = MoneeMuted, fontSize = 11.sp) }
+            ) { Text(text = "$monthLabel  ▾", color = MoneeInk, fontSize = 11.sp, fontWeight = FontWeight.Medium) }
         }
         Spacer(modifier = Modifier.height(14.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -355,7 +364,113 @@ private fun MonthlyOverview(
             MonthlyMetric("Expenses", formatCurrency(expenses), MoneeYellow, Modifier.weight(1f), amountColor = MoneeRed)
         }
         Spacer(modifier = Modifier.height(16.dp))
-        SpendingChart(expenses = allExpenses, incomes = allIncomes)
+        SpendingChart(expenses = allExpenses, incomes = allIncomes, month = month)
+    }
+
+    if (showPicker) {
+        MonthPickerDialog(
+            selected = month,
+            latest = currentMonth,
+            onPick = { selectedKey = it.toString(); showPicker = false },
+            onDismiss = { showPicker = false }
+        )
+    }
+}
+
+// Pick any month up to the current one: year arrows + a 12-month grid
+@Composable
+private fun MonthPickerDialog(
+    selected: YearMonth,
+    latest: YearMonth,
+    onPick: (YearMonth) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var year by remember { mutableIntStateOf(selected.year) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MoneeCream,
+            shadowElevation = 8.dp,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "‹",
+                        fontSize = 26.sp,
+                        color = MoneeInk,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { year-- }
+                            .padding(horizontal = 14.dp)
+                    )
+                    Text(
+                        text = year.toString(),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MoneeInk
+                    )
+                    val canGoForward = year < latest.year
+                    Text(
+                        text = "›",
+                        fontSize = 26.sp,
+                        color = if (canGoForward) MoneeInk else MoneeMuted.copy(alpha = 0.35f),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(enabled = canGoForward) { year++ }
+                            .padding(horizontal = 14.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+
+                (1..12).chunked(3).forEach { rowMonths ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        rowMonths.forEach { m ->
+                            val ym = YearMonth.of(year, m)
+                            val enabled = !ym.isAfter(latest)
+                            val isSelected = ym == selected
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (isSelected) MoneeYellow
+                                        else MoneeYellowSoft.copy(alpha = if (enabled) 0.6f else 0.25f)
+                                    )
+                                    .clickable(enabled = enabled) { onPick(ym) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = ym.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
+                                    fontSize = 14.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (enabled) MoneeInk else MoneeMuted.copy(alpha = 0.5f)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { onPick(latest) }) {
+                        Text("This month", color = MoneeAmber, fontWeight = FontWeight.SemiBold)
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancel", color = MoneeMuted)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -385,11 +500,15 @@ private fun MonthlyMetric(
 }
 
 @Composable
-private fun SpendingChart(expenses: List<Expense>, incomes: List<Income>) {
-    // Real data: income and expenses for each of the last 7 days (today is the last bar).
-    // Each bar is stacked: expenses (yellow) at the bottom, income (orange) on top.
+private fun SpendingChart(expenses: List<Expense>, incomes: List<Income>, month: YearMonth) {
+    // One bar per day of the chosen month (1 .. 28/29/30/31). Each bar is stacked:
+    // expenses (yellow) at the bottom, income (orange) on top.
     val today = remember { LocalDate.now() }
-    val days = remember(today) { (6 downTo 0).map { today.minusDays(it.toLong()) } }
+    val daysInMonth = month.lengthOfMonth()
+    val days = remember(month) { (1..daysInMonth).map { month.atDay(it) } }
+    // day of the month that is "today", or null when another month is shown
+    val todayDay: Int? = if (YearMonth.from(today) == month) today.dayOfMonth else null
+
     val expenseTotals = days.map { d ->
         val key = d.toString()
         expenses.filter { it.date.startsWith(key) }.sumOf { it.amount }
@@ -406,7 +525,7 @@ private fun SpendingChart(expenses: List<Expense>, incomes: List<Income>) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = "Last 7 days", color = MoneeMuted, fontSize = 11.sp)
+        Text(text = "Daily · 1 – $daysInMonth", color = MoneeMuted, fontSize = 11.sp)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(IncomeOrange))
             Text(text = "  Income    ", color = MoneeMuted, fontSize = 11.sp)
@@ -415,24 +534,35 @@ private fun SpendingChart(expenses: List<Expense>, incomes: List<Income>) {
         }
     }
     Row(
-        modifier = Modifier.fillMaxWidth().height(100.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        modifier = Modifier.fillMaxWidth().height(116.dp),
         verticalAlignment = Alignment.Bottom
     ) {
         days.forEachIndexed { i, day ->
+            val dayNumber = i + 1
             val exp = expenseTotals[i]
             val inc = incomeTotals[i]
-            val isToday = i == days.lastIndex
-            val expH = if (maxTotal > 0.0 && exp > 0.0) maxOf(4f, (exp / maxTotal).toFloat() * maxBar) else 0f
-            val incH = if (maxTotal > 0.0 && inc > 0.0) maxOf(4f, (inc / maxTotal).toFloat() * maxBar) else 0f
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            val isToday = day == today
+            val expH = if (maxTotal > 0.0 && exp > 0.0) maxOf(3f, (exp / maxTotal).toFloat() * maxBar) else 0f
+            val incH = if (maxTotal > 0.0 && inc > 0.0) maxOf(3f, (inc / maxTotal).toFloat() * maxBar) else 0f
+            // Print 1, every 5th day and the LAST day of the month. A number too close to the
+            // last day (e.g. 30 next to 31) is skipped so the two never overlap.
+            val standardLabel = dayNumber == 1 || dayNumber == daysInMonth ||
+                    (dayNumber % 5 == 0 && daysInMonth - dayNumber >= 3)
+            // Today's number is always printed (bold and larger); a neighbouring number is
+            // dropped on the rare days it would touch it.
+            val showLabel = isToday || (standardLabel && (todayDay == null || abs(dayNumber - todayDay) > 1))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Column(
                     modifier = Modifier
-                        .width(30.dp)
-                        .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                        .fillMaxWidth(if (isToday) 0.9f else 0.6f)
+                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
                 ) {
                     if (expH == 0f && incH == 0f) {
-                        Box(Modifier.fillMaxWidth().height(3.dp).background(MoneeBorder))
+                        Box(Modifier.fillMaxWidth().height(2.dp).background(MoneeBorder))
                     }
                     if (incH > 0f) {
                         Box(Modifier.fillMaxWidth().height(incH.dp).background(IncomeOrange))
@@ -441,13 +571,24 @@ private fun SpendingChart(expenses: List<Expense>, incomes: List<Income>) {
                         Box(Modifier.fillMaxWidth().height(expH.dp).background(MoneeYellow))
                     }
                 }
-                Text(
-                    text = day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
-                    color = if (isToday) MoneeInk else MoneeMuted,
-                    fontSize = 10.sp,
-                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                    modifier = Modifier.padding(top = 5.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .height(20.dp)
+                        .padding(top = 4.dp)
+                        .wrapContentWidth(unbounded = true),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (showLabel) {
+                        Text(
+                            text = dayNumber.toString(),
+                            color = MoneeInk,
+                            fontSize = if (isToday) 13.sp else 11.sp,
+                            fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
             }
         }
     }
@@ -704,7 +845,7 @@ internal fun TransactionItem(t: TransactionRow) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 10.dp),
+            .padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -807,17 +948,5 @@ private fun BottomItem(
             color = if (selected) MoneeInk else MoneeMuted,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
         )
-    }
-}
-
-@Composable
-fun ScreenPlaceholder(text: String) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(text, color = MoneeInk, fontSize = 20.sp)
     }
 }

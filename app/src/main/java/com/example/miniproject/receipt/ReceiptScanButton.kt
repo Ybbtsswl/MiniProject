@@ -51,9 +51,6 @@ fun ReceiptScanButton(
     modifier: Modifier = Modifier,
     onResult: (ReceiptData) -> Unit,
     onError: (String) -> Unit = {},
-    // true: Scan can capture several pages and Upload can pick several images; each one is a
-    // receipt. They are read one after another and delivered together to onResults.
-    // (The buttons and layout are unchanged.)
     allowMultiple: Boolean = false,
     maxReceipts: Int = 10,
     onResults: (List<ReceiptData>) -> Unit = {}
@@ -121,13 +118,14 @@ fun ReceiptScanButton(
     val scanner = remember(allowMultiple, maxReceipts) {
         GmsDocumentScanning.getClient(
             GmsDocumentScannerOptions.Builder()
-                .setGalleryImportAllowed(false)   // the Upload button already covers the gallery
+                .setGalleryImportAllowed(false)
                 .setPageLimit(if (allowMultiple) maxReceipts.coerceAtLeast(1) else 1)
                 .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
-                .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_BASE) // ← 改这里
                 .build()
         )
     }
+
     val scannerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->

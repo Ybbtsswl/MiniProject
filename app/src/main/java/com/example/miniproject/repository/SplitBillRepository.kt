@@ -455,6 +455,53 @@ class SplitBillRepository(
             }
         }
 
+    // Edit (creator only): updates the bill row, then replaces its members, items and allocations
+    suspend fun updateCompleteSplitBill(billId: String, data: SplitBillData): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            try {
+                updateSplitBill(data.bill.copy(splitBillId = billId)).getOrThrow()
+
+                // remove the old rows (children first)
+                getItems(billId).getOrThrow().forEach { old ->
+                    supabase.postgrest["split_allocations"]
+                        .delete { filter { eq("split_item_id", old.splitItemId) } }
+                }
+                supabase.postgrest["split_items"]
+                    .delete { filter { eq("split_bill_id", billId) } }
+                supabase.postgrest["split_members"]
+                    .delete { filter { eq("split_bill_id", billId) } }
+
+                // temp id (from the UI) -> real id (from Supabase)
+                val memberIds = mutableMapOf<String, String>()
+                data.members.forEach { m ->
+                    memberIds[m.splitMemberId] =
+                        addMember(m.copy(splitBillId = billId)).getOrThrow()
+                }
+                val itemIds = mutableMapOf<String, String>()
+                data.items.forEach { i ->
+                    itemIds[i.splitItemId] = addItem(
+                        i.copy(
+                            splitBillId = billId,
+                            payerId = i.payerId?.let { memberIds[it] }
+                        )
+                    ).getOrThrow()
+                }
+                data.allocations.forEach { a ->
+                    addAllocation(
+                        a.copy(
+                            splitItemId = itemIds.getValue(a.splitItemId),
+                            splitMemberId = memberIds.getValue(a.splitMemberId),
+                            payerId = a.payerId?.let { memberIds[it] }
+                        )
+                    ).getOrThrow()
+                }
+                Result.success(Unit)
+            } catch (e: Exception) {
+                android.util.Log.e("SplitBillRepo", "updateCompleteSplitBill failed", e)
+                Result.failure(e)
+            }
+        }
+
     // ==========================================
     // USER SEARCH
     // ==========================================

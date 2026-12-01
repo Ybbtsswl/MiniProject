@@ -354,11 +354,69 @@ class SplitBillViewModel(
         }
     }
 
-    fun deleteBill(billId: String, userId: String, selectedMonth: LocalDate) {
+    // Edit (creator only). Replaces members/items/allocations and keeps the creator's own
+    // expense (the one made when the bill was created) in step with their new share.
+    fun updateSplitBill(
+        billId: String,
+        bill: SplitBill,
+        members: List<SplitMember>,
+        items: List<SplitItem>,
+        allocations: List<SplitAllocation>,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
         viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isCreating = true, error = null)
+
+            val data = SplitBillRepository.SplitBillData(bill, members, items, allocations)
+            repo.updateCompleteSplitBill(billId, data)
+                .onSuccess {
+                    val myMemberId = members.firstOrNull { it.isMe }?.splitMemberId
+                    val myShare = allocations
+                        .filter { it.splitMemberId == myMemberId }
+                        .sumOf { it.shareAmount }
+                    if (myMemberId != null) {
+                        expenseRepo.updateSplitBillExpense(
+                            billId = billId,
+                            userId = bill.userId,
+                            title = bill.title,
+                            amount = myShare
+                        ).onFailure {
+                            android.util.Log.e("SplitBillVM", "Could not update expense for bill", it)
+                        }
+                    }
+                    _uiState.value = _uiState.value.copy(isCreating = false)
+                    onSuccess()
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        isCreating = false,
+                        error = err.message ?: "Failed to update bill"
+                    )
+                    onError(err.message ?: "Unknown error")
+                }
+        }
+    }
+
+    // Delete (creator only). Expenses made from this bill are kept but un-linked first.
+    fun deleteBill(
+        billId: String,
+        userId: String,
+        selectedMonth: LocalDate,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val known = _uiState.value.bills.find { it.splitBillId == billId }
+            if (known != null && known.userId != userId) {
+                _uiState.value = _uiState.value.copy(error = "Only the creator can delete this bill")
+                return@launch
+            }
+            expenseRepo.clearSplitBillReference(billId)
+
             repo.deleteSplitBill(billId)
                 .onSuccess {
                     loadBills(userId, selectedMonth)
+                    onDone()
                 }
                 .onFailure { err ->
                     _uiState.value = _uiState.value.copy(

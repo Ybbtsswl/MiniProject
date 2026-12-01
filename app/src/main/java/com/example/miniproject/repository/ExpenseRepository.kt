@@ -39,6 +39,8 @@ class ExpenseRepository {
     suspend fun addCategory(category: Category): Result<Category> =
         withContext(Dispatchers.IO) {
             try {
+                // No id is sent: the database generates category_id (CAT###).
+                // NOTE: "description" must exist as a column in categories, otherwise remove that line.
                 val payload = buildJsonObject {
                     put("name", category.name)
                     put("icon", category.icon ?: "•")
@@ -205,6 +207,33 @@ class ExpenseRepository {
                         filter {
                             eq("expense_id", expenseId)
                             if (!userId.isNullOrEmpty()) eq("user_id", userId)
+                        }
+                    }
+                Result.success(Unit)
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    // UPDATE — Keep the creator's expense for a split bill in step with an edited bill
+    suspend fun updateSplitBillExpense(
+        billId: String,
+        userId: String,
+        title: String,
+        amount: Double
+    ): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            try {
+                supabase.from(expenseTable)
+                    .update(
+                        buildJsonObject {
+                            put("description", title)
+                            put("amount", amount)
+                        }
+                    ) {
+                        filter {
+                            eq("split_bill_id", billId)
+                            eq("user_id", userId)
                         }
                     }
                 Result.success(Unit)

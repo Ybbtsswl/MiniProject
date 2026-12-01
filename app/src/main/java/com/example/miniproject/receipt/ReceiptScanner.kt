@@ -17,10 +17,6 @@ import kotlin.math.abs
 
 private data class OcrLine(val text: String, val left: Int, val centerY: Double, val height: Int)
 
-/**
- * OCR step: image -> text rows -> ReceiptParser.
- * Uses ML Kit's on-device text recogniser, so the receipt photo never leaves the phone.
- */
 object ReceiptScanner {
 
     suspend fun scan(context: Context, uri: Uri): ReceiptData {
@@ -30,19 +26,45 @@ object ReceiptScanner {
         try {
             val text = recognizer.process(image).await()
             val rows = toRows(text)
-            // Debug aid: copy this from Logcat (filter "ReceiptScan") to see exactly what OCR read
             Log.i("ReceiptScan", "OCR rows:\n" + rows.joinToString("\n"))
-            return ReceiptParser.parse(rows).copy(rawText = rows.joinToString("\n"))
+            return interpret(rows)
         } finally {
             recognizer.close()
         }
     }
 
-    /**
-     * ML Kit returns the item name and its price as separate blocks (left and right column).
-     * Join everything that sits on the same horizontal line back into one row,
-     * otherwise "Nasi Lemak" and "12.50" would never be paired.
-     */
+    // The rule parser says so itself when something does not add up or needs a manual step
+    private fun rulesLookConsistent(d: ReceiptData): Boolean =
+        d.total != null && d.items.isNotEmpty() &&
+                d.warnings.none { it.startsWith("Items ") || it.startsWith("Discount") || it.startsWith("No items") }
+
+    private suspend fun interpret(rows: List<String>): ReceiptData {
+        val rawText = rows.joinToString("\n")
+        val rules = ReceiptParser.parse(rows).copy(rawText = rawText)
+        val ai = ReceiptAiParser.parse(rows)
+
+        val chosen = when {
+            ai == null -> rules                                   // offline / not logged in / error
+            ai.consistent -> ai.data                              // AI numbers add up: best case
+            rulesLookConsistent(rules) ->                         // only the rules add up: keep them,
+                rules.copy(                                       // but take what they are missing from the AI
+                    merchant = rules.merchant ?: ai.data.merchant,
+                    date = rules.date ?: ai.data.date
+                )
+            ai.data.hasAnything -> ai.data                        // neither adds up: AI + review warnings
+            else -> rules
+        }
+        Log.i(
+            "ReceiptScan",
+            "used=" + when {
+                chosen === rules -> "rules"
+                chosen === ai?.data -> "ai"
+                else -> "rules+ai"
+            }
+        )
+        return chosen
+    }
+
     private fun toRows(text: Text): List<String> {
         val lines = text.textBlocks
             .flatMap { it.lines }
