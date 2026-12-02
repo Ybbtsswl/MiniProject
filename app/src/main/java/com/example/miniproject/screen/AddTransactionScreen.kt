@@ -59,6 +59,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import java.util.UUID
 import androidx.compose.material.icons.filled.Close
+import com.example.miniproject.ui.theme.MoneeTextDark
 
 // One scanned receipt waiting to become an expense (everything stays editable)
 private data class ReceiptDraft(
@@ -817,15 +818,12 @@ fun AddTransactionScreen(
                     .toInstant()
                     .toEpochMilli()
             },
-            // Expenses can't be dated in the future: those days are greyed out and can't be picked.
-            // (An income may still be dated ahead.)
             selectableDates = object : SelectableDates {
                 override fun isSelectableDate(utcTimeMillis: Long): Boolean {
                     if (!isExpense) return true
                     val day = Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate()
                     return !day.isAfter(LocalDate.now())
                 }
-
                 override fun isSelectableYear(year: Int): Boolean =
                     !isExpense || year <= LocalDate.now().year
             }
@@ -845,27 +843,37 @@ fun AddTransactionScreen(
                     }
                     showDatePicker = false
                 }) {
-                    Text("OK", fontWeight = FontWeight.SemiBold, color = MoneeAmber)
+                    Text("OK", fontWeight = FontWeight.SemiBold, color = MoneeYellow)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
                     Text("Cancel", color = MoneeMuted)
                 }
-            }
+            },
+            colors = DatePickerDefaults.colors(containerColor = Color.White)
         ) {
             DatePicker(
                 state = pickerState,
                 colors = DatePickerDefaults.colors(
-                    selectedDayContainerColor = MoneeYellow,
-                    selectedDayContentColor = MoneeInk,
-                    todayDateBorderColor = MoneeYellow,
+                    // Header / Top bar
                     titleContentColor = MoneeInk,
-                    headlineContentColor = MoneeInk
+                    headlineContentColor = MoneeInk,
+                    // Calendar grid
+                    selectedDayContainerColor = MoneeYellow,
+                    selectedDayContentColor = Color.White,
+                    todayDateBorderColor = MoneeYellow,
+                    todayContentColor = MoneeYellow,
+                    // Month / Year selector
+                    navigationContentColor = MoneeYellow,
+                    // Backgrounds
+                    containerColor = Color.White,
+                    disabledDayContentColor = Color.Gray
                 )
             )
         }
     }
+
 
     if (showAddIncomeCategory) {
         AddIncomeCategoryDialog(
