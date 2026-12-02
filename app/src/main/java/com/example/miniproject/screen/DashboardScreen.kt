@@ -60,6 +60,9 @@ import com.example.miniproject.ui.theme.MoneeYellowSoft
 import com.example.miniproject.ui.theme.MoneeSurface
 import com.example.miniproject.ui.theme.moneeBackground
 import com.example.miniproject.ui.theme.moneeHero
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.time.LocalDate
@@ -72,6 +75,19 @@ import kotlin.math.abs
 private val CardColor: Color get() = MoneeSurface
 private val IncomeOrange = Color(0xFFFF8A1F)
 private val IncomeGreen = Color(0xFF2E9E5B)
+
+// Runs a load again (up to 2 more times) when it fails. Right after the phone wakes up the
+// network is often not back yet, so the first request can fail even though nothing is wrong.
+private suspend fun <T> loadWithRetry(load: suspend () -> Result<T>): Result<T> {
+    var result = load()
+    var attempt = 0
+    while (result.isFailure && attempt < 2) {
+        attempt++
+        delay(1_500L * attempt)
+        result = load()
+    }
+    return result
+}
 
 @Composable
 fun DashboardScreen(
@@ -94,6 +110,9 @@ fun DashboardScreen(
     LaunchedEffect(initialTab) { selectedTab = initialTab }
     var expenses by remember { mutableStateOf<List<Expense>>(emptyList()) }
     var incomes by remember { mutableStateOf<List<Income>>(emptyList()) }
+    // "Today" is read again every time the app comes back, so the charts, the balance and the
+    // "This Month" label follow the date even when the app stayed open overnight
+    var today by remember { mutableStateOf(LocalDate.now()) }
     val repository = remember { ExpenseRepository() }
     val incomeRepository = remember { IncomeRepository() }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -106,17 +125,21 @@ fun DashboardScreen(
             ?.takeIf { it.isNotEmpty() }
     }
 
+    // Reload every time the screen is shown again (also after the phone screen was off)
     LaunchedEffect(userId, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            expenses = if (userId == null) {
-                emptyList()
+            today = LocalDate.now()
+            if (userId == null) {
+                expenses = emptyList()
+                incomes = emptyList()
             } else {
-                repository.getExpenses(userId).getOrDefault(emptyList())
-            }
-            incomes = if (userId == null) {
-                emptyList()
-            } else {
-                incomeRepository.getIncome(userId).getOrDefault(emptyList())
+                coroutineScope {
+                    val expensesJob = async { loadWithRetry { repository.getExpenses(userId) } }
+                    val incomesJob = async { loadWithRetry { incomeRepository.getIncome(userId) } }
+                    // If a load still fails, keep what is on screen instead of blanking it
+                    expensesJob.await().getOrNull()?.let { expenses = it }
+                    incomesJob.await().getOrNull()?.let { incomes = it }
+                }
             }
         }
     }
@@ -154,6 +177,7 @@ fun DashboardScreen(
                         userName = userName,
                         expenses = expenses,
                         incomes = incomes,
+                        today = today,
                         onAddIncome = onAddIncome,
                         onExpense = onExpense,
                         onSplitBill = onSplitBill,
@@ -186,6 +210,7 @@ private fun DashboardContent(
     userName: String?,
     expenses: List<Expense>,
     incomes: List<Income>,
+    today: LocalDate,
     onAddIncome: () -> Unit,
     onExpense: () -> Unit,
     onSplitBill: () -> Unit,
@@ -195,8 +220,8 @@ private fun DashboardContent(
     onSeeAllTransactions: () -> Unit
 ) {
     // Total balance is OVERALL: every income minus every expense up to today (not just this month)
-    val todayKey = LocalDate.now().toString()
-    val monthStartKey = LocalDate.now().withDayOfMonth(1).toString()
+    val todayKey = today.toString()
+    val monthStartKey = today.withDayOfMonth(1).toString()
     val balance = incomes.filter { it.incomeDate.take(10) <= todayKey }.sumOf { it.amount } -
             expenses.filter { it.date.take(10) <= todayKey }.sumOf { it.amount }
 
@@ -223,7 +248,7 @@ private fun DashboardContent(
         Spacer(modifier = Modifier.height(22.dp))
         BalanceCard(balance = balance, change = balanceChange)
         Spacer(modifier = Modifier.height(18.dp))
-        MonthlyOverview(allExpenses = expenses, allIncomes = incomes)
+        MonthlyOverview(allExpenses = expenses, allIncomes = incomes, today = today)
         Spacer(modifier = Modifier.height(24.dp))
 
         QuickActionGrid(
@@ -350,11 +375,11 @@ private fun BalanceCard(balance: Double, change: Double?) {
 }
 
 @Composable
-private fun MonthlyOverview(allExpenses: List<Expense>, allIncomes: List<Income>) {
+private fun MonthlyOverview(allExpenses: List<Expense>, allIncomes: List<Income>, today: LocalDate) {
     val shape = RoundedCornerShape(22.dp)
 
     // The month shown here can be changed by tapping the month label
-    val currentMonth = remember { YearMonth.now() }
+    val currentMonth = YearMonth.from(today)
     var selectedKey by rememberSaveable { mutableStateOf(currentMonth.toString()) }   // "yyyy-MM"
     var showPicker by remember { mutableStateOf(false) }
     val month = YearMonth.parse(selectedKey)
@@ -393,7 +418,7 @@ private fun MonthlyOverview(allExpenses: List<Expense>, allIncomes: List<Income>
             MonthlyMetric("Expenses", formatCurrency(expenses), MoneeYellow, Modifier.weight(1f), amountColor = MoneeRed)
         }
         Spacer(modifier = Modifier.height(16.dp))
-        SpendingChart(expenses = allExpenses, incomes = allIncomes, month = month)
+        SpendingChart(expenses = allExpenses, incomes = allIncomes, month = month, today = today)
     }
 
     if (showPicker) {
@@ -529,10 +554,14 @@ private fun MonthlyMetric(
 }
 
 @Composable
-private fun SpendingChart(expenses: List<Expense>, incomes: List<Income>, month: YearMonth) {
+private fun SpendingChart(
+    expenses: List<Expense>,
+    incomes: List<Income>,
+    month: YearMonth,
+    today: LocalDate
+) {
     // One bar per day of the chosen month (1 .. 28/29/30/31). Each bar is stacked:
     // expenses (yellow) at the bottom, income (orange) on top.
-    val today = remember { LocalDate.now() }
     val daysInMonth = month.lengthOfMonth()
     val days = remember(month) { (1..daysInMonth).map { month.atDay(it) } }
     // day of the month that is "today", or null when another month is shown

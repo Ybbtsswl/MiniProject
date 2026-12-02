@@ -690,7 +690,9 @@ fun ExpenseDetailDialog(
                     MoneeGradientButton(
                         onClick = onEdit,
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).height(48.dp)
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
                     ) {
                         Icon(Icons.Default.Edit, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -698,7 +700,9 @@ fun ExpenseDetailDialog(
                     }
                     Button(
                         onClick = onDelete,
-                        modifier = Modifier.weight(1f).height(48.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MoneeRed.copy(alpha = 0.12f),
@@ -914,7 +918,9 @@ fun EditExpenseDialog(
                 ) {
                     Button(
                         onClick = onDismiss,
-                        modifier = Modifier.weight(1f).height(50.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp),
                         shape = RoundedCornerShape(50.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MoneeYellowSoft,
@@ -938,7 +944,9 @@ fun EditExpenseDialog(
                             onSave(updatedExpense)
                         },
                         enabled = isFormValid,
-                        modifier = Modifier.weight(1f).height(50.dp)
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
                     ) {
                         Text("Save", fontWeight = FontWeight.SemiBold)
                     }
@@ -980,16 +988,25 @@ fun EditExpenseDialog(
                 TextButton(onClick = { showDatePicker = false }) {
                     Text("Cancel", color = MoneeMuted)
                 }
-            }
+            },
+            colors = DatePickerDefaults.colors(containerColor = Color.White)
         ) {
             DatePicker(
                 state = pickerState,
                 colors = DatePickerDefaults.colors(
-                    selectedDayContainerColor = MoneeYellow,
-                    selectedDayContentColor = MoneeInk,
-                    todayDateBorderColor = MoneeYellow,
+                    // Header / Top bar
                     titleContentColor = MoneeInk,
-                    headlineContentColor = MoneeInk
+                    headlineContentColor = MoneeInk,
+                    // Calendar grid
+                    selectedDayContainerColor = MoneeYellow,
+                    selectedDayContentColor = Color.White,
+                    todayDateBorderColor = MoneeYellow,
+                    todayContentColor = MoneeYellow,
+                    // Month / Year selector
+                    navigationContentColor = MoneeYellow,
+                    // Backgrounds
+                    containerColor = Color.White,
+                    disabledDayContentColor = Color.Gray
                 )
             )
         }

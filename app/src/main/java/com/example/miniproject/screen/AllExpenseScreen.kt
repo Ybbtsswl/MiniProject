@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,6 +36,7 @@ import com.example.miniproject.viewmodel.ExpenseViewModel
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 
@@ -362,16 +364,25 @@ private fun PeriodDatePicker(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel", color = MoneeMuted) }
-        }
+        },
+        colors = DatePickerDefaults.colors(containerColor = Color.White)
     ) {
         DatePicker(
             state = state,
             colors = DatePickerDefaults.colors(
-                selectedDayContainerColor = MoneeYellow,
-                selectedDayContentColor = MoneeInk,
-                todayDateBorderColor = MoneeYellow,
+                // Header / Top bar
                 titleContentColor = MoneeInk,
-                headlineContentColor = MoneeInk
+                headlineContentColor = MoneeInk,
+                // Calendar grid
+                selectedDayContainerColor = MoneeYellow,
+                selectedDayContentColor = Color.White,
+                todayDateBorderColor = MoneeYellow,
+                todayContentColor = MoneeYellow,
+                // Month / Year selector
+                navigationContentColor = MoneeYellow,
+                // Backgrounds
+                containerColor = Color.White,
+                disabledDayContentColor = Color.Gray
             )
         )
     }
