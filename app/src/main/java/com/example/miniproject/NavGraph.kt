@@ -151,9 +151,7 @@ fun AppNavHost(
                     navController.navigate(Screen.ForgotPassword.route)
                 },
                 onRegistrationOtpRequired = { email, name ->
-                    navController.navigate(Screen.RegistrationOtp.createRoute(email, name)) {
-                        popUpTo(Screen.Auth.route) { inclusive = true }
-                    }
+                    navController.navigate(Screen.RegistrationOtp.createRoute(email, name))
                 },
                 onAuthenticate = { request ->
                     authRepository.authenticate(request)
@@ -193,7 +191,7 @@ fun AppNavHost(
                 onResend = { authRepository.resendRegistrationOtp(email) },
                 onVerified = {
                     navController.navigate(Screen.Auth.createRoute(false)) {
-                        popUpTo(Screen.RegistrationOtp.route) { inclusive = true }
+                        popUpTo(Screen.Auth.route) { inclusive = true }
                     }
                 },
                 // Return to the existing registration screen so its entered fields remain.
