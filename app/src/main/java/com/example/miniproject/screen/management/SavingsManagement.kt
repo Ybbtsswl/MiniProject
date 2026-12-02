@@ -39,6 +39,7 @@ import com.example.miniproject.ui.theme.MoneeButtonBrush
 import com.example.miniproject.ui.theme.MoneeGradientButton
 import com.example.miniproject.ui.theme.MoneeInk
 import com.example.miniproject.ui.theme.MoneeMuted
+import com.example.miniproject.screen.ProfileAvatarImage
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.max
@@ -82,6 +83,7 @@ data class RegisteredUser(
     val email: String,
     val initials: String,
     val avatarColor: Color,
+    val avatarUrl: String? = null,
 )
 
 data class GroupMemberProgress(
@@ -110,12 +112,28 @@ data class GroupChallenge(
     val deadline: String,
     val members: List<GroupMemberProgress>,
     val invitations: List<GroupInvitation> = emptyList(),
+    val ownerId: String = "",
 ) {
     val totalSaved: Double
         get() = members.sumOf { it.saved }
 
     val progressPct: Double
         get() = if (target > 0.0) min(100.0, (totalSaved / target) * 100.0) else 0.0
+
+    val successMessage: String?
+        get() {
+            val me = members.firstOrNull { it.isMe } ?: return null
+            val others = members.filterNot { it.isMe }
+            val isWinner = others.isNotEmpty() && others.all { me.saved > it.saved }
+            val exceedsTarget = me.targetShare > 0.0 && me.saved > me.targetShare
+            return when {
+                isWinner && exceedsTarget ->
+                    "Congratulation you are the winner and your savings is more than the target in this group savings."
+                isWinner -> "Congratulation you are the winner in the group savings"
+                exceedsTarget -> "Congratulation your savings is more than the target"
+                else -> null
+            }
+        }
 }
 
 data class PendingGroupInvite(
@@ -338,7 +356,13 @@ fun SavingsManagementScreen(
                 GroupChallengeDetailContent(
                     challenge = selectedCh,
                     onBack = { vm.selectedChallengeId = null },
-                    onInvite = { inviteChallengeId = selectedCh.id },
+                    onInvite = {
+                        if (selectedCh.ownerId == vm.currentUserId) {
+                            inviteChallengeId = selectedCh.id
+                        } else {
+                            showMessage("Only the group owner can invite members.")
+                        }
+                    },
                     onContribute = { groupContribChallengeId = selectedCh.id },
                 )
             } else {
@@ -490,7 +514,7 @@ fun SavingsManagementScreen(
                                         shape = RoundedCornerShape(50),
                                     ) {
                                         Text(
-                                            "${ch.progressPct.toInt()}%",
+                                            String.format(Locale.US, "%.1f%%", ch.progressPct),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = MoneeColors.BrandDarkGold,
@@ -806,31 +830,39 @@ fun SavingsGoalCard(
 
                 IconButton(
                     onClick = onEdit,
-                    modifier =
-                        Modifier.size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MoneeColors.Slate100),
+                    modifier = Modifier.size(34.dp),
                 ) {
-                    Icon(
-                        Icons.Default.Edit,
-                        contentDescription = "Edit",
-                        modifier = Modifier.size(15.dp),
-                        tint = MoneeColors.Slate700,
-                    )
+                    Box(
+                        modifier = Modifier.size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MoneeColors.Slate100),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.Edit,
+                            contentDescription = "Edit",
+                            modifier = Modifier.size(15.dp),
+                            tint = MoneeColors.Slate700,
+                        )
+                    }
                 }
                 IconButton(
                     onClick = onDelete,
-                    modifier =
-                        Modifier.size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MoneeColors.DangerBg),
+                    modifier = Modifier.size(34.dp),
                 ) {
-                    Icon(
-                        Icons.Default.Delete,
-                        contentDescription = "Delete",
-                        modifier = Modifier.size(15.dp),
-                        tint = MoneeColors.DangerRed,
-                    )
+                    Box(
+                        modifier = Modifier.size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MoneeColors.DangerBg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = "Delete",
+                            modifier = Modifier.size(15.dp),
+                            tint = MoneeColors.DangerRed,
+                        )
+                    }
                 }
             }
         }
@@ -943,6 +975,35 @@ fun GroupChallengeDetailContent(
             }
         }
 
+        challenge.successMessage?.let { message ->
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MoneeColors.BrandBadgeBg,
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.EmojiEvents,
+                            contentDescription = null,
+                            tint = MoneeColors.BrandDarkGold,
+                        )
+                        Text(
+                            message,
+                            modifier = Modifier.weight(1f),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MoneeColors.InkDark,
+                        )
+                    }
+                }
+            }
+        }
+
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
@@ -1021,7 +1082,7 @@ fun GroupChallengeDetailContent(
                                 color = MoneeColors.BrandDarkGold,
                             )
                             Text(
-                                "${m.progressPct.toInt()}% of ${formatRM(m.targetShare)}",
+                                "${String.format(Locale.US, "%.1f%%", m.progressPct)} of ${formatRM(m.targetShare)}",
                                 fontSize = 10.sp,
                                 color = MoneeColors.Slate400,
                             )
@@ -1634,6 +1695,12 @@ fun InviteFriendsDialog(
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White,
                                         )
+                                        u.avatarUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                                            ProfileAvatarImage(
+                                                imageUrl = url,
+                                                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                            )
+                                        }
                                     }
                                     Spacer(Modifier.width(10.dp))
                                     Column {

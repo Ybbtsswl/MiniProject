@@ -2,17 +2,50 @@ package com.example.miniproject.repository
 
 import com.example.miniproject.SupabaseClient
 import com.example.miniproject.data.*
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
 import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 class SavingGroupRepository {
     private val supabase = SupabaseClient.instance
+
+    suspend fun pendingInvitations(userId: String): Result<List<PendingSavingGroupInvitation>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val invitations = supabase.from("saving_group_invitations").select {
+                    filter {
+                        eq("invitee_id", userId)
+                        eq("status", "PENDING")
+                    }
+                    order("created_at", Order.DESCENDING)
+                }.decodeList<SavingGroupInvitationRecord>()
+                if (invitations.isEmpty()) return@runCatching emptyList()
+                // Names are optional enrichment: their failure must not hide an invitation.
+                val groups = runCatching { supabase.from("saving_groups").select {
+                    filter { isIn("group_id", invitations.map { it.groupId }.distinct()) }
+                }.decodeList<SavingGroupRecord>().associateBy { it.groupId } }
+                    .getOrElse { if (it is CancellationException) throw it else emptyMap() }
+                val users = runCatching { supabase.from("saving_group_user_directory").select {
+                    filter { isIn("id", invitations.map { it.inviterId }.distinct()) }
+                }.decodeList<SavingGroupDirectoryUser>().associateBy { it.id } }
+                    .getOrElse { if (it is CancellationException) throw it else emptyMap() }
+                invitations.map { invitation ->
+                    PendingSavingGroupInvitation(
+                        invitationId = invitation.invitationId,
+                        groupName = groups[invitation.groupId]?.groupName ?: "Savings group",
+                        inviterName = users[invitation.inviterId]?.fullName
+                            ?.takeIf { it.isNotBlank() } ?: "Group owner",
+                    )
+                }
+            }
+        }
 
     suspend fun load(): Result<SavingGroupData> = withContext(Dispatchers.IO) {
         runCatching {
@@ -62,17 +95,26 @@ class SavingGroupRepository {
                             put("p_deadline", deadline)
                         },
                 )
-                .decodeSingle<SavingGroupRecord>()
+                // This RPC returns a single composite object, not an array of rows.
+                .decodeAs<SavingGroupRecord>()
         }
     }
 
     suspend fun invite(groupId: String, inviterId: String, inviteeId: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val authenticatedId = supabase.auth.currentUserOrNull()?.id
+                    ?: error("Please sign in before inviting members.")
+                val group = supabase.from("saving_groups").select {
+                    filter { eq("group_id", groupId) }
+                }.decodeSingleOrNull<SavingGroupRecord>()
+                require(group?.ownerId == authenticatedId && inviterId == authenticatedId) {
+                    "Only the group owner can invite members."
+                }
                 supabase.from("saving_group_invitations").insert(
                     buildJsonObject {
                         put("group_id", groupId)
-                        put("inviter_id", inviterId)
+                        put("inviter_id", authenticatedId)
                         put("invitee_id", inviteeId)
                     }
                 )

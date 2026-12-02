@@ -22,6 +22,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.example.miniproject.repository.AuthRepository
 import com.example.miniproject.notification.BudgetNotificationScheduler
+import com.example.miniproject.notification.SavingsInvitationNotifier
 import com.example.miniproject.screen.*
 import com.example.miniproject.screen.auth.AuthScreen
 import com.example.miniproject.screen.auth.RegistrationOtpScreen
@@ -214,6 +215,7 @@ fun AppNavHost(
             val signOut: () -> Unit = {
                 scope.launch {
                     supabaseClient.auth.signOut()
+                    SavingsInvitationNotifier.cancel(context)
                     navController.navigate(Screen.Auth.createRoute(false)) {
                         popUpTo(Screen.Dashboard.route) { inclusive = true }
                     }

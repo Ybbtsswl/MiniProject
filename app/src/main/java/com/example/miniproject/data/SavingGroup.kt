@@ -46,6 +46,7 @@ data class SavingGroupDirectoryUser(
     val id: String,
     @SerialName("full_name") val fullName: String = "",
     val email: String = "",
+    @SerialName("avatar_url") val avatarUrl: String? = null,
 )
 
 data class SavingGroupData(
@@ -54,4 +55,10 @@ data class SavingGroupData(
     val invitations: List<SavingGroupInvitationRecord>,
     val contributions: List<SavingGroupContributionRecord>,
     val users: List<SavingGroupDirectoryUser>,
+)
+
+data class PendingSavingGroupInvitation(
+    val invitationId: String,
+    val groupName: String,
+    val inviterName: String,
 )

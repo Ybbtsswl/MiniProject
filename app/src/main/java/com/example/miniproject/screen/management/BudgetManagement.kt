@@ -587,29 +587,24 @@ fun BudgetCardItem(
                     Text("View Details", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
 
-                FilledTonalButton(
-                    onClick = onEdit,
-                    modifier = Modifier.height(34.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    colors =
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MoneeColors.Slate100,
-                            contentColor = MoneeColors.Slate700,
-                        ),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
+                Box(
+                    modifier = Modifier.size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MoneeColors.Slate100)
+                        .clickable(onClick = onEdit),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.Default.Edit,
                         contentDescription = "Edit",
                         modifier = Modifier.size(14.dp),
+                        tint = MoneeColors.Slate700,
                     )
-                    Spacer(Modifier.width(4.dp))
-                    Text("Edit", fontSize = 11.sp)
                 }
                 Box(
                     modifier =
-                        Modifier.size(22.dp)
-                            .clip(RoundedCornerShape(7.dp))
+                        Modifier.size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .background(MoneeColors.DangerBg)
                             .clickable(onClick = onDelete),
                     contentAlignment = Alignment.Center,
@@ -618,7 +613,7 @@ fun BudgetCardItem(
                         Icons.Default.Delete,
                         contentDescription = "Delete",
                         tint = MoneeColors.DangerRed,
-                        modifier = Modifier.size(10.dp),
+                        modifier = Modifier.size(14.dp),
                     )
                 }
             }

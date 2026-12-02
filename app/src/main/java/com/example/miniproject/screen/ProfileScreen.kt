@@ -330,7 +330,7 @@ private fun ProfileContent(
 }
 
 @Composable
-private fun ProfileAvatarImage(imageUrl: String, modifier: Modifier = Modifier) {
+internal fun ProfileAvatarImage(imageUrl: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var bitmap by remember(imageUrl) { mutableStateOf<Bitmap?>(null) }
 

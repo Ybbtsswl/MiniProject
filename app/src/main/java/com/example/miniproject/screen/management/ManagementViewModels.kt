@@ -296,6 +296,7 @@ class SavingsViewModel : ViewModel() {
                         name.split(' ').filter { it.isNotBlank() }.take(2)
                             .joinToString("") { it.take(1).uppercase() }.ifBlank { "U" },
                     avatarColor = avatarColors[(profile.id.hashCode() and Int.MAX_VALUE) % avatarColors.size],
+                    avatarUrl = profile.avatarUrl,
                 )
             }
 
@@ -323,6 +324,7 @@ class SavingsViewModel : ViewModel() {
                     id = group.groupId,
                     name = group.groupName,
                     owner = displayName(group.ownerId),
+                    ownerId = group.ownerId,
                     target = group.targetAmount,
                     startDate = group.startDate,
                     deadline = group.deadline,
@@ -496,6 +498,9 @@ class SavingsViewModel : ViewModel() {
     suspend fun inviteFriendToChallenge(id: String, user: RegisteredUser): Result<String> =
         lock.withLock {
             runCatching {
+                require(groupChallenges.any { it.id == id && it.ownerId == userId() }) {
+                    "Only the group owner can invite members."
+                }
                 require(user.id != userId()) { "You are already in this challenge." }
                 groupRepository.invite(id, userId(), user.id).getOrThrow()
                 load()
@@ -509,7 +514,8 @@ class SavingsViewModel : ViewModel() {
                 require(amount.isFinite() && amount > 0) { "Enter a positive amount." }
                 groupRepository.contribute(id, userId(), amount).getOrThrow()
                 load()
-                "Contribution saved."
+                groupChallenges.firstOrNull { it.id == id }?.successMessage
+                    ?: "Contribution saved."
             }
         }
 }

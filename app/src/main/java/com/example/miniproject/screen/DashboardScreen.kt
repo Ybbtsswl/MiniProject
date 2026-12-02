@@ -45,6 +45,9 @@ import com.example.miniproject.data.Income
 import com.example.miniproject.repository.ExpenseRepository
 import com.example.miniproject.repository.IncomeRepository
 import com.example.miniproject.repository.ProfileRepository
+import androidx.compose.ui.platform.LocalContext
+import com.example.miniproject.notification.SavingsInvitationNotifier
+import kotlinx.coroutines.delay
 import com.example.miniproject.ui.theme.MoneeAmber
 import com.example.miniproject.ui.theme.MoneeBorder
 import com.example.miniproject.ui.theme.MoneeCream
@@ -147,6 +150,7 @@ fun DashboardScreen(
             ) {
                 when (selectedTab) {
                     0 -> DashboardContent(
+                        userId = userId,
                         userName = userName,
                         expenses = expenses,
                         incomes = incomes,
@@ -178,6 +182,7 @@ fun DashboardScreen(
 
 @Composable
 private fun DashboardContent(
+    userId: String?,
     userName: String?,
     expenses: List<Expense>,
     incomes: List<Income>,
@@ -212,6 +217,9 @@ private fun DashboardContent(
             .padding(horizontal = 20.dp, vertical = 18.dp)
     ) {
         DashboardHeader(userName = userName)
+        if (userId != null) {
+            SavingsInvitationPhoneAlerts(userId = userId)
+        }
         Spacer(modifier = Modifier.height(22.dp))
         BalanceCard(balance = balance, change = balanceChange)
         Spacer(modifier = Modifier.height(18.dp))
@@ -230,6 +238,27 @@ private fun DashboardContent(
 
         TransactionList(transactions = transactions, onSeeAll = onSeeAllTransactions)
         Spacer(modifier = Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun SavingsInvitationPhoneAlerts(userId: String) {
+    val context = LocalContext.current.applicationContext
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(userId, lifecycleOwner) {
+        SavingsInvitationNotifier.schedule(context, userId)
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                try {
+                    SavingsInvitationNotifier.check(context, userId)
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    // Background work and the next foreground check retry transient failures.
+                }
+                delay(10_000)
+            }
+        }
     }
 }
 
