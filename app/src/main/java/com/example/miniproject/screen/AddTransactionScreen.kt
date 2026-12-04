@@ -117,6 +117,7 @@ fun AddTransactionScreen(
     var isLoadingIncomeCategories by remember { mutableStateOf(true) }
     var incomeCategoryError by remember { mutableStateOf<String?>(null) }
     var description by remember { mutableStateOf("") }
+    var mainDescriptionError by remember { mutableStateOf(false) }
     var displayDate by remember {
         mutableStateOf(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy")))
     }
@@ -427,9 +428,25 @@ fun AddTransactionScreen(
 
             OutlinedTextField(
                 value = description,
-                onValueChange = { description = it },
+                onValueChange = {
+                    if (it.length <= 30) {
+                        description = it
+                        mainDescriptionError = false
+                    } else {
+                        mainDescriptionError = true
+                    }
+                },
                 label = { Text("Description") },
                 placeholder = { Text("What was this for?", color = MoneeMuted.copy(alpha = 0.5f)) },
+                singleLine = true,
+                isError = mainDescriptionError,
+                supportingText = {
+                    if (mainDescriptionError) {
+                        Text("Description cannot exceed 30 characters", color = MaterialTheme.colorScheme.error)
+                    } else {
+                        Text("${description.length}/30")
+                    }
+                },
                 shape = fieldShape,
                 colors = moneeFieldColors(),
                 modifier = Modifier.fillMaxWidth()
@@ -884,8 +901,8 @@ fun AddTransactionScreen(
                 val ownerId = userId
                 if (ownerId == null) {
                     incomeCategorySaveError = "Please sign in before adding a category."
-                } else if (name.trim().length > 20) {
-                    incomeCategorySaveError = "Category name must be 20 characters or fewer."
+                } else if (name.trim().length > 30) {
+                    incomeCategorySaveError = "Category name must be 30 characters or fewer."
                 } else {
                     isSavingIncomeCategory = true
                     incomeCategorySaveError = null
@@ -915,6 +932,8 @@ fun AddTransactionScreen(
                 val ownerId = userId
                 if (ownerId == null) {
                     categorySaveError = "Please sign in before adding a category."
+                } else if (name.trim().length > 30) {
+                    categorySaveError = "Category name must be 30 characters or fewer."
                 } else {
                     isSavingCategory = true
                     categorySaveError = null
@@ -944,6 +963,8 @@ private fun ReceiptDraftCard(
     onRemove: () -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    var descriptionError by remember { mutableStateOf(false) }  // ✅ Moved HERE
+
     val categoryName = categories.find { it.categoryId == draft.categoryId }?.name
     val dateInFuture = isFutureDate(runCatching { LocalDate.parse(draft.date) }.getOrNull())
 
@@ -965,16 +986,34 @@ private fun ReceiptDraftCard(
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
+
+            // ✅ Description field — now with proper state
             OutlinedTextField(
                 value = draft.description,
-                onValueChange = { onChange(draft.copy(description = it)) },
+                onValueChange = {
+                    if (it.length <= 30) {
+                        onChange(draft.copy(description = it))
+                        descriptionError = false
+                    } else {
+                        descriptionError = true
+                    }
+                },
                 label = { Text("Description") },
                 singleLine = true,
                 enabled = enabled,
                 shape = RoundedCornerShape(10.dp),
                 colors = moneeFieldColors(),
+                isError = descriptionError,
+                supportingText = {
+                    if (descriptionError) {
+                        Text("Description cannot exceed 30 characters", color = MaterialTheme.colorScheme.error)
+                    } else {
+                        Text("Maximum 30 characters")
+                    }
+                },
                 modifier = Modifier.fillMaxWidth()
             )
+
             Spacer(modifier = Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
@@ -1033,6 +1072,7 @@ private fun ReceiptDraftCard(
         }
     }
 }
+
 
 
 @Composable

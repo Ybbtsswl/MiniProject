@@ -288,12 +288,6 @@ fun ExpenseScreen(
                         fontWeight = FontWeight.SemiBold,
                         color = MoneeInk
                     )
-                    Text(
-                        text = "Tap an item to view details",
-                        fontSize = 11.sp,
-                        color = MoneeMuted,
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
 
                     Spacer(modifier = Modifier.height(12.dp))
 
@@ -607,6 +601,35 @@ fun ExpenseDetailDialog(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            containerColor = MoneeCream,
+            title = { Text("Delete expense?", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text(
+                    "${expense.description.ifEmpty { expense.category }} (${formatExpenseAmount(expense.amount)}) " +
+                            "will be deleted. This can't be undone."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteConfirm = false
+                    onDelete()
+                }) {
+                    Text("Delete", color = MoneeRed, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel", color = MoneeMuted)
+                }
+            }
+        )
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -699,7 +722,7 @@ fun ExpenseDetailDialog(
                         Text("Edit", fontWeight = FontWeight.Medium)
                     }
                     Button(
-                        onClick = onDelete,
+                        onClick = { showDeleteConfirm = true },
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp),
@@ -750,6 +773,7 @@ fun EditExpenseDialog(
 ) {
     var amount by remember { mutableStateOf(expense.amount.toString()) }
     var description by remember { mutableStateOf(expense.description ?: "") }
+    var descriptionError by remember { mutableStateOf(false) }
     var selectedCategoryId by remember { mutableStateOf(expense.categoryId) }
     var selectedDate by remember { mutableStateOf(expense.date) }   // yyyy-MM-dd
     var showDatePicker by remember { mutableStateOf(false) }
@@ -901,9 +925,24 @@ fun EditExpenseDialog(
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = description,
-                        onValueChange = { description = it },
+                        onValueChange = {
+                            if (it.length <= 30) {
+                                description = it
+                                descriptionError = false
+                            } else {
+                                descriptionError = true
+                            }
+                        },
                         placeholder = { Text("What was this for?") },
                         singleLine = true,
+                        isError = descriptionError,
+                        supportingText = {
+                            if (descriptionError) {
+                                Text("Description cannot exceed 30 characters", color = MaterialTheme.colorScheme.error)
+                            } else {
+                                Text("${description.length}/30")
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         colors = moneeFieldColors()

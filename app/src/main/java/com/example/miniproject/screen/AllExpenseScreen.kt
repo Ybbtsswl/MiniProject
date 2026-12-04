@@ -347,9 +347,20 @@ private fun PeriodDatePicker(
     onPick: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val startDate = initial?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
+    // Expenses can't be in the future, so neither can the period
+    val today = LocalDate.now()
+    val startDate = initial?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        ?.takeIf { !it.isAfter(today) } ?: today
     val state = rememberDatePickerState(
-        initialSelectedDateMillis = startDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        initialSelectedDateMillis = startDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                val day = Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate()
+                return !day.isAfter(LocalDate.now())
+            }
+
+            override fun isSelectableYear(year: Int): Boolean = year <= LocalDate.now().year
+        }
     )
     DatePickerDialog(
         onDismissRequest = onDismiss,
