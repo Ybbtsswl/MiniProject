@@ -398,7 +398,7 @@ private fun ProfileSettingsScreen(
                     tint = ProfileText
                 )
             }
-            Text("My Profile", color = ProfileText, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("Setting", color = ProfileText, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(16.dp))
 
