@@ -68,6 +68,8 @@ fun ForgotPasswordScreen(
     var otp by rememberSaveable { mutableStateOf("") }
     var newPassword by rememberSaveable { mutableStateOf("") }
     var confirmPassword by rememberSaveable { mutableStateOf("") }
+    var newPasswordVisible by rememberSaveable { mutableStateOf(false) }
+    var confirmPasswordVisible by rememberSaveable { mutableStateOf(false) }
     var message by rememberSaveable { mutableStateOf("") }
     var isLoading by rememberSaveable { mutableStateOf(false) }
     var secondsRemaining by rememberSaveable { mutableIntStateOf(OTP_WINDOW_SECONDS) }
@@ -165,8 +167,8 @@ fun ForgotPasswordScreen(
                     label = "New password",
                     value = newPassword,
                     onValueChange = { newPassword = it; message = "" },
-                    visible = false,
-                    onToggle = {},
+                    visible = newPasswordVisible,
+                    onToggle = { newPasswordVisible = !newPasswordVisible },
                     imeAction = androidx.compose.ui.text.input.ImeAction.Next
                 )
                 Spacer(Modifier.height(12.dp))
@@ -174,8 +176,8 @@ fun ForgotPasswordScreen(
                     label = "Confirm password",
                     value = confirmPassword,
                     onValueChange = { confirmPassword = it; message = "" },
-                    visible = false,
-                    onToggle = {},
+                    visible = confirmPasswordVisible,
+                    onToggle = { confirmPasswordVisible = !confirmPasswordVisible },
                     imeAction = androidx.compose.ui.text.input.ImeAction.Done
                 )
             }
