@@ -376,6 +376,8 @@ private fun ProfileSettingsScreen(
     var name by remember(profile?.fullName) { mutableStateOf(profile?.fullName.orEmpty()) }
     var newPassword by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
+    var showNewPassword by remember { mutableStateOf(false) }
+    var showConfirmPassword by remember { mutableStateOf(false) }
     var showPasswordDialog by remember { mutableStateOf(false) }
     var passwordSaving by remember { mutableStateOf(false) }
     var passwordMessage by remember { mutableStateOf("") }
@@ -546,7 +548,12 @@ private fun ProfileSettingsScreen(
                         onValueChange = { newPassword = it; passwordMessage = "" },
                         label = { Text("New password") },
                         singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = if (showNewPassword) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            TextButton(onClick = { showNewPassword = !showNewPassword }) {
+                                Text(if (showNewPassword) "Hide" else "Show", color = Color.Black, fontSize = 12.sp)
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
@@ -554,7 +561,12 @@ private fun ProfileSettingsScreen(
                         onValueChange = { confirmPassword = it; passwordMessage = "" },
                         label = { Text("Confirm new password") },
                         singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = if (showConfirmPassword) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            TextButton(onClick = { showConfirmPassword = !showConfirmPassword }) {
+                                Text(if (showConfirmPassword) "Hide" else "Show", color = Color.Black, fontSize = 12.sp)
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (passwordMessage.isNotBlank()) {
@@ -584,7 +596,17 @@ private fun ProfileSettingsScreen(
                                     showPasswordDialog = false
                                     Toast.makeText(context, "Password updated", Toast.LENGTH_SHORT).show()
                                 }
-                                .onFailure { passwordMessage = it.message ?: "Password update failed" }
+                                .onFailure { error ->
+                                    val errorText = error.message.orEmpty()
+                                    passwordMessage = if (
+                                        errorText.contains("same_password", ignoreCase = true) ||
+                                        errorText.contains("different from the old password", ignoreCase = true)
+                                    ) {
+                                        "New password must be different from your current password."
+                                    } else {
+                                        "Unable to update password. Please try again."
+                                    }
+                                }
                             passwordSaving = false
                         }
                     }

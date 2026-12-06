@@ -193,9 +193,21 @@ fun ForgotPasswordScreen(
             enabled = !isLoading && when (step) {
                 0 -> EmailPattern.matches(email.trim())
                 1 -> otp.length == 8 && secondsRemaining > 0
-                else -> newPassword.length >= 6 && newPassword == confirmPassword
+                else -> newPassword.isNotBlank() && confirmPassword.isNotBlank()
             },
             onClick = {
+                if (step == 2) {
+                    val validationError = when {
+                        newPassword.length < 6 -> "Password must be at least 6 characters."
+                        newPassword != confirmPassword -> "Passwords do not match."
+                        else -> null
+                    }
+                    if (validationError != null) {
+                        message = validationError
+                        return@Button
+                    }
+                }
+
                 isLoading = true
                 scope.launch {
                     val result = when (step) {
