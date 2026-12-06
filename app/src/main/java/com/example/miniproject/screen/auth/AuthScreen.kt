@@ -1,5 +1,6 @@
 package com.example.miniproject.screen.auth
 
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,13 +20,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +74,39 @@ fun AuthScreen(
     var error by rememberSaveable { mutableStateOf("") }
     var isLoading by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val loginProtection = remember {
+        context.getSharedPreferences("monee_login_protection", 0)
+    }
+    var failedLoginAttempts by rememberSaveable {
+        mutableStateOf(loginProtection.getInt("failed_attempts", 0))
+    }
+    var lockedUntilMillis by rememberSaveable {
+        mutableStateOf(loginProtection.getLong("locked_until", 0L))
+    }
+    var remainingLockSeconds by rememberSaveable { mutableStateOf(0) }
+
+    LaunchedEffect(lockedUntilMillis, registerMode) {
+        if (!registerMode && lockedUntilMillis > System.currentTimeMillis()) {
+            while (System.currentTimeMillis() < lockedUntilMillis) {
+                remainingLockSeconds =
+                    ((lockedUntilMillis - System.currentTimeMillis() + 999L) / 1000L)
+                        .toInt()
+                        .coerceAtLeast(0)
+                kotlinx.coroutines.delay(1000)
+            }
+            failedLoginAttempts = 0
+            lockedUntilMillis = 0L
+            remainingLockSeconds = 0
+            error = ""
+            loginProtection.edit()
+                .putInt("failed_attempts", 0)
+                .putLong("locked_until", 0L)
+                .apply()
+        } else if (lockedUntilMillis <= System.currentTimeMillis()) {
+            remainingLockSeconds = 0
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -229,8 +266,23 @@ fun AuthScreen(
                 )
             }
 
+            if (!registerMode && remainingLockSeconds > 0) {
+                Text(
+                    text = "Too many failed login attempts. Try again in $remainingLockSeconds seconds.",
+                    color = Color(0xFFB3261E),
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
+
             Button(
                 onClick = {
+                    if (!registerMode && remainingLockSeconds > 0) {
+                        error = "Too many failed login attempts. Try again in $remainingLockSeconds seconds."
+                        return@Button
+                    }
+
                     val validationError = when {
                         !EmailPattern.matches(
                             email
@@ -270,7 +322,18 @@ fun AuthScreen(
                                 )
                             ).onSuccess { outcome ->
                                 when (outcome) {
-                                    AuthOutcome.SignedIn -> onSuccess()
+                                    AuthOutcome.SignedIn -> {
+                                        if (!registerMode) {
+                                            failedLoginAttempts = 0
+                                            lockedUntilMillis = 0L
+                                            remainingLockSeconds = 0
+                                            loginProtection.edit()
+                                                .putInt("failed_attempts", 0)
+                                                .putLong("locked_until", 0L)
+                                                .apply()
+                                        }
+                                        onSuccess()
+                                    }
                                     AuthOutcome.RegistrationOtpRequired ->
                                         onRegistrationOtpRequired(email.trim(), name.trim())
                                 }
@@ -295,6 +358,22 @@ fun AuthScreen(
                                         "Authentication failed. Please try again."
                                     }
                                 }
+
+                                if (!registerMode) {
+                                    failedLoginAttempts += 1
+                                    loginProtection.edit()
+                                        .putInt("failed_attempts", failedLoginAttempts)
+                                        .apply()
+
+                                    if (failedLoginAttempts >= 5) {
+                                        lockedUntilMillis = System.currentTimeMillis() + 120_000L
+                                        remainingLockSeconds = 120
+                                        loginProtection.edit()
+                                            .putLong("locked_until", lockedUntilMillis)
+                                            .apply()
+                                        error = ""
+                                    }
+                                }
                             }
                             isLoading = false
                         }
@@ -307,7 +386,8 @@ fun AuthScreen(
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Yellow,
                     contentColor = Color(0xFF202020)
-                )
+                ),
+                enabled = !isLoading && (!registerMode || remainingLockSeconds == 0)
             ) {
                 Text(
                     text = if (isLoading) "Please wait..." else if (registerMode) "Create account" else "Log in",
