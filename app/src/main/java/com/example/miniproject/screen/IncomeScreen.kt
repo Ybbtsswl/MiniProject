@@ -36,9 +36,11 @@ import com.example.miniproject.repository.IncomeRepository
 import com.example.miniproject.ui.theme.MoneeAmber
 import com.example.miniproject.ui.theme.MoneeBorder
 import com.example.miniproject.ui.theme.MoneeButtonBrush
+import com.example.miniproject.ui.theme.MoneeCream
 import com.example.miniproject.ui.theme.MoneeGreen
 import com.example.miniproject.ui.theme.MoneeInk
 import com.example.miniproject.ui.theme.MoneeMuted
+import com.example.miniproject.ui.theme.MoneeRed
 import com.example.miniproject.ui.theme.MoneeYellow
 import com.example.miniproject.ui.theme.moneeBackground
 import com.example.miniproject.ui.theme.moneeHero
@@ -67,6 +69,7 @@ fun IncomeScreen(
     showAllHistory: Boolean = false
 ) {
     var selectedMonth by remember { mutableStateOf(YearMonth.now().toString()) }
+    var showMonthPicker by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableStateOf("All") }
     var incomes by remember { mutableStateOf<List<Income>>(emptyList()) }
     var categories by remember { mutableStateOf<List<IncomeCategory>>(emptyList()) }
@@ -127,7 +130,13 @@ fun IncomeScreen(
                 Text("‹", fontSize = 24.sp, color = MoneeMuted, modifier = Modifier.clickable {
                     selectedMonth = YearMonth.parse(selectedMonth).minusMonths(1).toString()
                 })
-                Text(displayMonth, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = MoneeInk)
+                Text(
+                    displayMonth,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MoneeInk,
+                    modifier = Modifier.clickable { showMonthPicker = true }
+                )
                 Text("›", fontSize = 24.sp, color = MoneeMuted, modifier = Modifier.clickable {
                     selectedMonth = YearMonth.parse(selectedMonth).plusMonths(1).toString()
                 })
@@ -262,6 +271,17 @@ fun IncomeScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(56.dp),
             ) { Text("+ Add Income", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
         }
+    }
+
+    if (showMonthPicker) {
+        MonthPickerDialog(
+            initialSelection = YearMonth.parse(selectedMonth),
+            onDismissRequest = { showMonthPicker = false },
+            onMonthSelected = { month ->
+                selectedMonth = month.toString()
+                showMonthPicker = false
+            }
+        )
     }
 
     selectedIncome?.let { income ->
@@ -402,6 +422,35 @@ internal fun IncomeDetailDialog(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            containerColor = MoneeCream,
+            title = { Text("Delete income?", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text(
+                    "${income.description.ifEmpty { categoryName }} (${formatIncomeAmount(income.amount)}) " +
+                        "will be deleted. This can't be undone."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteConfirm = false
+                    onDelete()
+                }) {
+                    Text("Delete", color = MoneeRed, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel", color = MoneeMuted)
+                }
+            }
+        )
+    }
+
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -460,7 +509,7 @@ internal fun IncomeDetailDialog(
                         shape = RoundedCornerShape(14.dp)
                     ) { Text("✎  Edit", fontWeight = FontWeight.SemiBold) }
                     Button(
-                        onClick = onDelete,
+                        onClick = { showDeleteConfirm = true },
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color(0xFFFFE3E0),
