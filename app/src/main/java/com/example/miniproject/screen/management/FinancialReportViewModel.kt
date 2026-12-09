@@ -1,12 +1,15 @@
 package com.example.miniproject.screen.management
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.os.Environment
 import androidx.compose.runtime.*
 import androidx.lifecycle.ViewModel
 import com.example.miniproject.SupabaseClient
+import com.example.miniproject.data.SavingGroupData
 import com.example.miniproject.repository.*
 import io.github.jan.supabase.auth.auth
 import java.io.File
@@ -179,100 +182,38 @@ class FinancialReportViewModel : ViewModel() {
         return try {
             val report = generatedReport ?: createFinancialReport(budgets).getOrThrow()
             val data = getAnalyticsDataset(budgets)
+            val start = report.startDate
+            val end = report.endDate
+            val selectedExpenses =
+                expenses
+                    .filter { row ->
+                        val date = runCatching { LocalDate.parse(row.date.take(10)) }.getOrNull()
+                        date != null && !date.isBefore(start) && !date.isAfter(end)
+                    }
+                    .sortedBy { it.date }
+            val savingsData = runCatching { SavingGroupRepository().load().getOrThrow() }.getOrNull()
+            val groupRows = buildPdfGroupRows(savingsData, userId())
             val document = PdfDocument()
-            val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
-            val page = document.startPage(pageInfo)
-            val canvas = page.canvas
+            val pageInfo = { page: Int -> PdfDocument.PageInfo.Builder(595, 842, page).create() }
 
-            val titlePaint =
-                Paint().apply {
-                    color = android.graphics.Color.rgb(161, 98, 7)
-                    textSize = 20f
-                    isFakeBoldText = true
-                }
-            val headerPaint =
-                Paint().apply {
-                    color = android.graphics.Color.rgb(15, 23, 42)
-                    textSize = 13f
-                    isFakeBoldText = true
-                }
-            val bodyPaint =
-                Paint().apply {
-                    color = android.graphics.Color.rgb(51, 65, 85)
-                    textSize = 11f
-                }
-
-            var y = 50f
-            canvas.drawText("Monee — Financial Report (${report.reportId})", 40f, y, titlePaint)
-            y += 22f
-            canvas.drawText(
-                "${report.reportType} | User: $currentUserName (${report.userId})",
-                40f,
-                y,
-                bodyPaint,
+            val pageOne = document.startPage(pageInfo(1))
+            drawPdfPageOne(
+                canvas = pageOne.canvas,
+                report = report,
+                data = data,
+                budgets = budgets,
+                expenses = selectedExpenses,
             )
-            y += 18f
-            canvas.drawText(
-                "Date Range: ${formatShortDate(report.startDate)} to ${formatShortDate(report.endDate)}",
-                40f,
-                y,
-                bodyPaint,
+            document.finishPage(pageOne)
+
+            val pageTwo = document.startPage(pageInfo(2))
+            drawPdfPageTwo(
+                canvas = pageTwo.canvas,
+                report = report,
+                savingsGoals = savingsGoals,
+                groupRows = groupRows,
             )
-            y += 16f
-            canvas.drawText(
-                "Generated At: ${formatDateTime(report.generatedAt)}",
-                40f,
-                y,
-                bodyPaint,
-            )
-
-            y += 30f
-            canvas.drawText("Financial Summary", 40f, y, headerPaint)
-            y += 20f
-            canvas.drawText("Total Income: ${formatRM(report.totalIncome)}", 40f, y, bodyPaint)
-            y += 16f
-            canvas.drawText("Total Expenses: ${formatRM(report.totalExpenses)}", 40f, y, bodyPaint)
-            y += 16f
-            canvas.drawText("Total Savings: ${formatRM(report.totalSavings)}", 40f, y, bodyPaint)
-            y += 16f
-            canvas.drawText(
-                "Budget Utilization: ${String.format(Locale.US, "%.1f%%", data.budgetUtil)}",
-                40f,
-                y,
-                bodyPaint,
-            )
-
-            y += 32f
-            canvas.drawText("Budget Allocation vs. Actual Spending", 40f, y, headerPaint)
-            y += 20f
-            data.categories.forEach { cat ->
-                val variance = cat.budget - cat.actual
-                val status =
-                    if (variance < 0) "Over ${formatRM(abs(variance))}"
-                    else "Saved ${formatRM(variance)}"
-                canvas.drawText(
-                    "${cat.category}: Budget ${formatRM(cat.budget)} | Actual ${formatRM(cat.actual)} ($status)",
-                    40f,
-                    y,
-                    bodyPaint,
-                )
-                y += 18f
-            }
-
-            y += 24f
-            canvas.drawText("Savings Goals Progress", 40f, y, headerPaint)
-            y += 20f
-            savingsGoals.forEach { g ->
-                canvas.drawText(
-                    "${g.goalName}: ${formatRM(g.currentAmount)} / ${formatRM(g.targetAmount)} (${g.progressPercentage.toInt()}% - ${g.status})",
-                    40f,
-                    y,
-                    bodyPaint,
-                )
-                y += 18f
-            }
-
-            document.finishPage(page)
+            document.finishPage(pageTwo)
 
             val dir =
                 context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir
@@ -289,3 +230,205 @@ class FinancialReportViewModel : ViewModel() {
         }
     }
 }
+
+private data class PdfGroupRow(
+    val name: String,
+    val members: Int,
+    val myShare: Double,
+    val total: Double,
+    val status: String,
+)
+
+private fun buildPdfGroupRows(data: SavingGroupData?, userId: String): List<PdfGroupRow> {
+    if (data == null) return emptyList()
+    val joined = data.members.filter { it.userId == userId }.map { it.groupId }.toSet()
+    return data.groups
+        .filter { it.ownerId == userId || it.groupId in joined }
+        .map { group ->
+            val members = data.members.count { it.groupId == group.groupId }
+            val contributions = data.contributions.filter { it.groupId == group.groupId }
+            val total = contributions.sumOf { it.amount }
+            val myShare = contributions.filter { it.userId == userId }.sumOf { it.amount }
+            val status = when {
+                total >= group.targetAmount && group.targetAmount > 0.0 -> "Completed"
+                runCatching { LocalDate.parse(group.deadline).isBefore(LocalDate.now()) }.getOrDefault(false) -> "Closed"
+                else -> "Active"
+            }
+            PdfGroupRow(group.groupName, members, myShare, total, status)
+        }
+        .sortedBy { it.name.lowercase(Locale.ENGLISH) }
+}
+
+private fun pdfPaint(color: Int, size: Float, bold: Boolean = false): Paint =
+    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        textSize = size
+        typeface = if (bold) Typeface.create(Typeface.DEFAULT, Typeface.BOLD) else Typeface.DEFAULT
+    }
+
+private fun drawPdfPageOne(
+    canvas: Canvas,
+    report: FinancialReport,
+    data: AnalyticsDataset,
+    budgets: List<Budget>,
+    expenses: List<com.example.miniproject.data.Expense>,
+) {
+    val navy = android.graphics.Color.rgb(31, 39, 48)
+    val ink = android.graphics.Color.rgb(28, 34, 42)
+    val muted = android.graphics.Color.rgb(95, 103, 112)
+    val cream = android.graphics.Color.rgb(255, 247, 218)
+    val white = android.graphics.Color.WHITE
+    val yellow = android.graphics.Color.rgb(244, 198, 54)
+    canvas.drawColor(cream)
+    drawPdfHeader(canvas, "MONEE FINANCIAL REPORT", "${report.reportType.lowercase().replaceFirstChar { it.uppercase() }} Report — ${report.startDate.month.name.lowercase().replaceFirstChar { it.uppercase() }} ${report.startDate.year}", "Financial overview", 1)
+
+    drawPdfKpi(canvas, 48f, 125f, 238f, 58f, "Total Income", formatRM(report.totalIncome), android.graphics.Color.rgb(71, 176, 108))
+    drawPdfKpi(canvas, 309f, 125f, 238f, 58f, "Total Expenses", formatRM(report.totalExpenses), android.graphics.Color.rgb(240, 100, 86))
+    drawPdfKpi(canvas, 48f, 194f, 238f, 58f, "Net Savings", formatRM(report.totalSavings), android.graphics.Color.rgb(60, 122, 210))
+    drawPdfKpi(canvas, 309f, 194f, 238f, 58f, "Budget Used", String.format(Locale.US, "%.1f%%", data.budgetUtil), android.graphics.Color.rgb(244, 160, 32))
+
+    val budgetSectionTop = 277f
+    drawPdfSection(canvas, budgetSectionTop, "1. Budget vs. Actual Spending", android.graphics.Color.rgb(24, 111, 113), 290f)
+    drawPdfTableHeader(canvas, budgetSectionTop + 47f, listOf("Category", "Limit RM", "Spent RM", "Status"), listOf(58f, 250f, 362f, 489f), ink)
+    val budgetRows = data.categories.take(5)
+    budgetRows.forEachIndexed { index, category ->
+        val y = budgetSectionTop + 69f + index * 26f
+        if (index % 2 == 0) canvas.drawRoundRect(48f, y - 17f, 547f, y + 8f, 5f, 5f, pdfPaint(android.graphics.Color.rgb(215, 242, 232), 9f))
+        val status = if (category.actual > category.budget) "Exceeded" else "On Track"
+        val statusColor = if (status == "Exceeded") android.graphics.Color.rgb(177, 87, 78) else android.graphics.Color.rgb(74, 157, 114)
+        drawPdfCell(canvas, category.category, 58f, y, pdfPaint(ink, 9f))
+        drawPdfCell(canvas, formatNumber(category.budget), 250f, y, pdfPaint(ink, 9f), center = true)
+        drawPdfCell(canvas, formatNumber(category.actual), 362f, y, pdfPaint(ink, 9f), center = true)
+        drawPdfCell(canvas, status, 489f, y, pdfPaint(statusColor, 9f), center = true)
+    }
+    val budgetTotalY = budgetSectionTop + 69f + budgetRows.size * 26f
+    val selectedBudget = budgets.filter { it.startDate <= report.endDate && it.endDate >= report.startDate }.sumOf { it.amountLimit }
+    drawPdfCell(canvas, "Total", 58f, budgetTotalY, pdfPaint(ink, 9f, true))
+    drawPdfCell(canvas, formatNumber(selectedBudget), 250f, budgetTotalY, pdfPaint(ink, 9f, true), center = true)
+    drawPdfCell(canvas, formatNumber(data.expenses), 362f, budgetTotalY, pdfPaint(ink, 9f, true), center = true)
+    drawPdfCell(canvas, String.format(Locale.US, "%.1f%%", data.budgetUtil), 489f, budgetTotalY, pdfPaint(ink, 9f, true), center = true)
+
+    val expenseSectionTop = budgetTotalY + 45f
+    drawPdfSection(canvas, expenseSectionTop, "2. Complete Expense History", android.graphics.Color.rgb(199, 99, 34), 290f)
+    drawPdfTableHeader(canvas, expenseSectionTop + 47f, listOf("Date", "Category", "Description", "Amount RM"), listOf(58f, 150f, 320f, 490f), ink)
+    val expenseRows = expenses.take(5)
+    expenseRows.forEachIndexed { index, expense ->
+        val y = expenseSectionTop + 69f + index * 26f
+        if (index % 2 == 0) canvas.drawRoundRect(48f, y - 17f, 547f, y + 8f, 5f, 5f, pdfPaint(android.graphics.Color.rgb(255, 226, 207), 9f))
+        drawPdfCell(canvas, formatShortDate(expense.date.take(10)), 58f, y, pdfPaint(ink, 8.5f))
+        drawPdfCell(canvas, expense.category.ifBlank { "Other" }, 150f, y, pdfPaint(ink, 8.5f))
+        drawPdfCell(canvas, expense.description.ifBlank { "Expense" }.take(26), 320f, y, pdfPaint(ink, 8.5f))
+        drawPdfCell(canvas, formatNumber(expense.amount), 490f, y, pdfPaint(ink, 8.5f), center = true)
+    }
+    val expenseTotalY = expenseSectionTop + 69f + expenseRows.size * 26f
+    drawPdfCell(canvas, "Total Expenses", 58f, expenseTotalY, pdfPaint(ink, 9f, true))
+    drawPdfCell(canvas, formatNumber(report.totalExpenses), 490f, expenseTotalY, pdfPaint(ink, 9f, true), center = true)
+    drawPdfFooter(canvas, 1)
+}
+
+private fun drawPdfPageTwo(
+    canvas: Canvas,
+    report: FinancialReport,
+    savingsGoals: List<SavingGoal>,
+    groupRows: List<PdfGroupRow>,
+) {
+    val navy = android.graphics.Color.rgb(31, 39, 48)
+    val ink = android.graphics.Color.rgb(28, 34, 42)
+    val paleBlue = android.graphics.Color.rgb(239, 248, 255)
+    val white = android.graphics.Color.WHITE
+    val blue = android.graphics.Color.rgb(49, 101, 193)
+    val purple = android.graphics.Color.rgb(137, 35, 200)
+    canvas.drawColor(paleBlue)
+    drawPdfHeader(canvas, "MONEE FINANCIAL REPORT — SAVINGS", "Personal & Group Savings Breakdown", "Savings overview", 2)
+
+    val personalTotal = savingsGoals.sumOf { it.currentAmount }
+    val groupTotal = groupRows.sumOf { it.total }
+    drawPdfKpi(canvas, 48f, 125f, 238f, 58f, "Total Personal Savings", formatRM(personalTotal), blue)
+    drawPdfKpi(canvas, 309f, 125f, 238f, 58f, "Total Group Savings", formatRM(groupTotal), purple)
+
+    val personalTop = 214f
+    drawPdfSection(canvas, personalTop, "3. Personal Savings Goals & History", blue, 360f)
+    drawPdfTableHeader(canvas, personalTop + 47f, listOf("Goal Name", "Target RM", "Saved RM", "Progress", "Last Deposit"), listOf(58f, 208f, 310f, 413f, 490f), ink)
+    val personalRows = savingsGoals.take(5)
+    personalRows.forEachIndexed { index, goal ->
+        val y = personalTop + 69f + index * 26f
+        if (index % 2 == 0) canvas.drawRoundRect(48f, y - 17f, 547f, y + 8f, 5f, 5f, pdfPaint(android.graphics.Color.rgb(218, 239, 252), 9f))
+        val last = goal.contributions.maxByOrNull { it.date }?.date?.take(10)?.let(::formatShortDate) ?: "—"
+        drawPdfCell(canvas, goal.goalName.take(22), 58f, y, pdfPaint(ink, 8.5f))
+        drawPdfCell(canvas, formatNumber(goal.targetAmount), 208f, y, pdfPaint(ink, 8.5f), center = true)
+        drawPdfCell(canvas, formatNumber(goal.currentAmount), 310f, y, pdfPaint(ink, 8.5f), center = true)
+        drawPdfCell(canvas, String.format(Locale.US, "%.0f%%", goal.progressPercentage), 413f, y, pdfPaint(ink, 8.5f), center = true)
+        drawPdfCell(canvas, last, 490f, y, pdfPaint(ink, 8.5f), center = true)
+    }
+    val personalTotalY = personalTop + 69f + personalRows.size * 26f
+    drawPdfCell(canvas, "Total Personal", 58f, personalTotalY, pdfPaint(ink, 9f, true))
+    drawPdfCell(canvas, formatNumber(savingsGoals.sumOf { it.targetAmount }), 208f, personalTotalY, pdfPaint(ink, 9f, true), center = true)
+    drawPdfCell(canvas, formatNumber(personalTotal), 310f, personalTotalY, pdfPaint(ink, 9f, true), center = true)
+    drawPdfCell(canvas, String.format(Locale.US, "%.0f%%", if (savingsGoals.sumOf { it.targetAmount } > 0) personalTotal / savingsGoals.sumOf { it.targetAmount } * 100 else 0.0), 413f, personalTotalY, pdfPaint(ink, 9f, true), center = true)
+
+    val groupTop = personalTotalY + 45f
+    drawPdfSection(canvas, groupTop, "4. Group Savings Challenges & Contributions", purple, 410f)
+    drawPdfTableHeader(canvas, groupTop + 47f, listOf("Challenge Name", "Members", "Your Share RM", "Group Total RM", "Status"), listOf(58f, 235f, 320f, 430f, 520f), ink)
+    val rows = groupRows.take(5)
+    rows.forEachIndexed { index, row ->
+        val y = groupTop + 69f + index * 26f
+        if (index % 2 == 0) canvas.drawRoundRect(48f, y - 17f, 547f, y + 8f, 5f, 5f, pdfPaint(android.graphics.Color.rgb(239, 222, 253), 9f))
+        drawPdfCell(canvas, row.name.take(22), 58f, y, pdfPaint(ink, 8.5f))
+        drawPdfCell(canvas, row.members.toString(), 235f, y, pdfPaint(ink, 8.5f), center = true)
+        drawPdfCell(canvas, formatNumber(row.myShare), 320f, y, pdfPaint(ink, 8.5f), center = true)
+        drawPdfCell(canvas, formatNumber(row.total), 430f, y, pdfPaint(ink, 8.5f), center = true)
+        drawPdfCell(canvas, row.status, 520f, y, pdfPaint(if (row.status == "Completed") android.graphics.Color.rgb(48, 97, 136) else android.graphics.Color.rgb(76, 104, 40), 8.5f), center = true)
+    }
+    val groupTotalY = groupTop + 69f + rows.size * 26f
+    drawPdfCell(canvas, "Total Group", 58f, groupTotalY, pdfPaint(ink, 9f, true))
+    drawPdfCell(canvas, "—", 235f, groupTotalY, pdfPaint(ink, 9f, true), center = true)
+    drawPdfCell(canvas, formatNumber(groupRows.sumOf { it.myShare }), 320f, groupTotalY, pdfPaint(ink, 9f, true), center = true)
+    drawPdfCell(canvas, formatNumber(groupTotal), 430f, groupTotalY, pdfPaint(ink, 9f, true), center = true)
+    drawPdfFooter(canvas, 2)
+}
+
+private fun drawPdfHeader(canvas: Canvas, title: String, subtitle: String, caption: String, page: Int) {
+    val navy = android.graphics.Color.rgb(31, 39, 48)
+    val white = android.graphics.Color.WHITE
+    val yellow = android.graphics.Color.rgb(244, 198, 54)
+    canvas.drawRect(0f, 0f, 595f, 105f, pdfPaint(navy, 10f))
+    canvas.drawRect(0f, 101f, 595f, 107f, pdfPaint(yellow, 10f))
+    canvas.drawText(title, 48f, 42f, pdfPaint(white, 18f, true))
+    canvas.drawText(subtitle, 48f, 70f, pdfPaint(white, 12f))
+    canvas.drawText("Page $page of 2", 490f, 38f, pdfPaint(android.graphics.Color.LTGRAY, 9f))
+}
+
+private fun drawPdfKpi(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, label: String, value: String, accent: Int) {
+    canvas.drawRoundRect(left, top, right, bottom, 13f, 13f, pdfPaint(android.graphics.Color.WHITE, 10f))
+    canvas.drawRoundRect(left, top, right, top + 7f, 13f, 13f, pdfPaint(accent, 10f))
+    canvas.drawText(label, left + 14f, top + 26f, pdfPaint(android.graphics.Color.rgb(35, 40, 47), 10f))
+    canvas.drawText(value, left + 14f, top + 48f, pdfPaint(android.graphics.Color.rgb(35, 40, 47), 17f, true))
+}
+
+private fun drawPdfSection(canvas: Canvas, top: Float, title: String, color: Int, width: Float) {
+    canvas.drawRoundRect(48f, top, 48f + width, top + 31f, 16f, 16f, pdfPaint(color, 10f))
+    canvas.drawText(title, 62f, top + 22f, pdfPaint(android.graphics.Color.WHITE, 13f, true))
+    canvas.drawRoundRect(48f, top + 18f, 547f, top + 220f, 12f, 12f, pdfPaint(android.graphics.Color.WHITE, 10f))
+}
+
+private fun drawPdfTableHeader(canvas: Canvas, y: Float, labels: List<String>, x: List<Float>, color: Int) {
+    labels.forEachIndexed { index, label -> canvas.drawText(label, x[index], y, pdfPaint(color, 9f, true)) }
+}
+
+private fun drawPdfCell(canvas: Canvas, value: String, x: Float, y: Float, paint: Paint, center: Boolean = false) {
+    if (center) {
+        paint.textAlign = Paint.Align.CENTER
+        canvas.drawText(value, x + 24f, y, paint)
+        paint.textAlign = Paint.Align.LEFT
+    } else {
+        canvas.drawText(value, x, y, paint)
+    }
+}
+
+private fun drawPdfFooter(canvas: Canvas, page: Int) {
+    canvas.drawText("Generated by Monee App", 48f, 815f, pdfPaint(android.graphics.Color.rgb(95, 103, 112), 8.5f))
+    canvas.drawText("Page $page of 2", 500f, 815f, pdfPaint(android.graphics.Color.rgb(95, 103, 112), 8.5f))
+}
+
+private fun formatNumber(value: Double): String =
+    String.format(Locale.US, "%,.2f", value)

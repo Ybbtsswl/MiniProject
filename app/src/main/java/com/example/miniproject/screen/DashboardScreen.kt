@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.material3.*
+import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -36,6 +37,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.res.painterResource
+import com.example.miniproject.R
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
@@ -46,6 +49,8 @@ import com.example.miniproject.repository.ExpenseRepository
 import com.example.miniproject.repository.IncomeRepository
 import com.example.miniproject.repository.ProfileRepository
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import com.example.miniproject.notification.SavingsInvitationNotifier
 import kotlinx.coroutines.delay
 import com.example.miniproject.ui.theme.MoneeAmber
@@ -684,7 +689,15 @@ private fun QuickActionGrid(
         item { QuickAction("📈", "Analytics", Color(0xFFF7B3AC), onClick = onReports) }
         item { QuickAction("📋", "Split Bill", Color(0xFFE8CC78), onClick = onSplitBill) }
         item { QuickAction("🐷", "Savings", Color(0xFFFFE9A6), onClick = onSavings) }
-        item { QuickAction("⊘", "Budget", Color(0xFFE6E6E6), onClick = onBudget) }
+        item {
+            QuickAction(
+                icon = "",
+                label = "Budget",
+                iconBackground = Color(0xFFFFE9A6),
+                iconRes = R.drawable.wallet_icon,
+                onClick = onBudget,
+            )
+        }
     }
     QuickActionScrollBar(state = quickActionsState)
 }
@@ -773,12 +786,20 @@ private fun QuickAction(
     label: String,
     iconBackground: Color,
     modifier: Modifier = Modifier,
+    iconRes: Int? = null,
     onClick: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     Column(
         modifier = modifier
             .width(70.dp)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(
+                role = Role.Button,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                    onClick()
+                },
+            ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
@@ -788,12 +809,20 @@ private fun QuickAction(
                 .background(iconBackground),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                icon,
-                color = MoneeAmber,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
-            )
+            if (iconRes != null) {
+                Image(
+                    painter = painterResource(iconRes),
+                    contentDescription = "$label icon",
+                    modifier = Modifier.size(34.dp),
+                )
+            } else {
+                Text(
+                    icon,
+                    color = MoneeAmber,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
         Spacer(Modifier.height(6.dp))
         Text(

@@ -26,6 +26,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -460,6 +462,7 @@ fun BudgetCardItem(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
     val pct = budget.usagePct
     val barColor =
         when {
@@ -591,7 +594,10 @@ fun BudgetCardItem(
                     modifier = Modifier.size(28.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(MoneeColors.Slate100)
-                        .clickable(onClick = onEdit),
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                            onEdit()
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -606,7 +612,10 @@ fun BudgetCardItem(
                         Modifier.size(28.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(MoneeColors.DangerBg)
-                            .clickable(onClick = onDelete),
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onDelete()
+                            },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(

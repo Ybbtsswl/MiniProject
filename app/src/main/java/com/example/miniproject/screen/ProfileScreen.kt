@@ -50,6 +50,7 @@ import com.example.miniproject.ui.theme.MiniProjectTheme
 import com.example.miniproject.ui.theme.LocalThemeController
 import com.example.miniproject.ui.theme.ThemeMode
 import com.example.miniproject.ui.theme.MoneeThemeState
+import com.example.miniproject.ui.theme.moneeBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,7 +60,6 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val ProfileBackground: Color get() = if (MoneeThemeState.isDark) Color(0xFF161616) else Color(0xFFF8F8FF)
 private val ProfileText: Color get() = if (MoneeThemeState.isDark) Color(0xFFF4F4F5) else Color(0xFF172033)
 private val ProfileMuted: Color get() = if (MoneeThemeState.isDark) Color(0xFFB8B8C0) else Color(0xFF686D79)
 private val ProfileBlue: Color get() = if (MoneeThemeState.isDark) Color(0xFF28344A) else Color(0xFFE6EEFF)
@@ -232,7 +232,7 @@ private fun ProfileContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ProfileBackground)
+            .moneeBackground()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -389,7 +389,7 @@ private fun ProfileSettingsScreen(
     var deleteMessage by remember { mutableStateOf("") }
 
     Column(
-        modifier = Modifier.fillMaxSize().background(ProfileBackground)
+        modifier = Modifier.fillMaxSize().moneeBackground()
             .verticalScroll(rememberScrollState()).padding(20.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -728,7 +728,7 @@ private fun HelpSupportScreen(userId: String?, onBack: () -> Unit) {
     val context = LocalContext.current
     var expandedQuestion by remember { mutableStateOf<Int?>(null) }
     Column(
-        modifier = Modifier.fillMaxSize().background(ProfileBackground)
+        modifier = Modifier.fillMaxSize().moneeBackground()
             .verticalScroll(rememberScrollState()).padding(20.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -776,7 +776,7 @@ private fun HelpSupportScreen(userId: String?, onBack: () -> Unit) {
 @Composable
 private fun AboutMoneeScreen(onBack: () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxSize().background(ProfileBackground)
+        modifier = Modifier.fillMaxSize().moneeBackground()
             .verticalScroll(rememberScrollState()).padding(20.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

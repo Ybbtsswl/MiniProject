@@ -24,6 +24,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -103,6 +105,7 @@ fun MoneeGradientButton(
     shape: Shape = RoundedCornerShape(50.dp),
     content: @Composable RowScope.() -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     val look = if (enabled) Modifier.background(brush, shape)
     else Modifier.background(MoneeBorder.copy(alpha = 0.6f), shape)
 
@@ -110,7 +113,14 @@ fun MoneeGradientButton(
         modifier = modifier
             .clip(shape)
             .then(look)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                    onClick()
+                },
+            )
             .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
@@ -131,6 +141,7 @@ fun MoneeChip(
     shape: Shape = RoundedCornerShape(20.dp),
     content: @Composable RowScope.() -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     val look = if (selected) Modifier.background(MoneeButtonBrush, shape)
     else Modifier
         .background(MaterialTheme.colorScheme.surface, shape)
@@ -140,7 +151,16 @@ fun MoneeChip(
         modifier = modifier
             .clip(shape)
             .then(look)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                        onClick()
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .padding(horizontal = 14.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
