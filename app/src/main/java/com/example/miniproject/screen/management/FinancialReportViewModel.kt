@@ -180,53 +180,31 @@ class FinancialReportViewModel : ViewModel() {
         savingsGoals: List<SavingGoal>,
     ): Result<String> {
         return try {
-            // Refresh the source rows immediately before export so the PDF never relies only
-            // on values that were loaded when the Analytics screen was opened.
             val freshUserId = userId()
             incomes = IncomeRepository().getIncome(freshUserId).getOrThrow()
             expenses = ExpenseRepository().getExpenses(freshUserId).getOrThrow()
             val report = generatedReport ?: createFinancialReport(budgets).getOrThrow()
-            val data = getAnalyticsDataset(budgets)
             val start = report.startDate
             val end = report.endDate
-            val selectedExpenses =
-                expenses
-                    .filter { row ->
-                        val date = runCatching { LocalDate.parse(row.date.take(10)) }.getOrNull()
-                        date != null && !date.isBefore(start) && !date.isAfter(end)
-                    }
-                    .sortedBy { it.date }
-            val savingsData = runCatching { SavingGroupRepository().load().getOrThrow() }.getOrNull()
-            val groupRows = buildPdfGroupRows(savingsData, userId())
-            val document = PdfDocument()
-            val pageInfo = { page: Int -> PdfDocument.PageInfo.Builder(595, 842, page).create() }
-
-            val pageOne = document.startPage(pageInfo(1))
-            drawPdfPageOne(
-                canvas = pageOne.canvas,
+            val selectedExpenses = expenses
+                .filter { row ->
+                    val date = runCatching { LocalDate.parse(row.date.take(10)) }.getOrNull()
+                    date != null && !date.isBefore(start) && !date.isAfter(end)
+                }
+                .sortedBy { it.date }
+                .map { PdfExpenseRow(it.date.take(10), it.category.ifBlank { "Other" }, it.description.ifBlank { "Expense" }, it.amount) }
+            val groupData = runCatching { SavingGroupRepository().load().getOrThrow() }.getOrNull()
+            val groupRows = buildPdfGroupRows(groupData, freshUserId).map {
+                PdfGroupChallengeRow(it.name, it.members, it.myShare, it.total, it.status)
+            }
+            val file = MoneePdfExporter.exportFinancialReportToPdf(
+                context = context,
                 report = report,
-                data = data,
                 budgets = budgets,
                 expenses = selectedExpenses,
+                personalGoals = savingsGoals,
+                groupChallenges = groupRows,
             )
-            document.finishPage(pageOne)
-
-            val pageTwo = document.startPage(pageInfo(2))
-            drawPdfPageTwo(
-                canvas = pageTwo.canvas,
-                report = report,
-                savingsGoals = savingsGoals,
-                groupRows = groupRows,
-            )
-            document.finishPage(pageTwo)
-
-            val dir =
-                context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir
-            val fileName = "Monee_Financial_Report_${report.reportType}_${report.reportId}.pdf"
-            val file = File(dir, fileName)
-            FileOutputStream(file).use { out -> document.writeTo(out) }
-            document.close()
-
             repository.updateFilePath(userId(), report.reportId, file.absolutePath).getOrThrow()
             generatedReport = report.copy(file_path = file.absolutePath)
             Result.success("PDF saved: ${file.name}")
