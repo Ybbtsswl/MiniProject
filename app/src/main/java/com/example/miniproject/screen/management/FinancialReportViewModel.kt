@@ -180,6 +180,11 @@ class FinancialReportViewModel : ViewModel() {
         savingsGoals: List<SavingGoal>,
     ): Result<String> {
         return try {
+            // Refresh the source rows immediately before export so the PDF never relies only
+            // on values that were loaded when the Analytics screen was opened.
+            val freshUserId = userId()
+            incomes = IncomeRepository().getIncome(freshUserId).getOrThrow()
+            expenses = ExpenseRepository().getExpenses(freshUserId).getOrThrow()
             val report = generatedReport ?: createFinancialReport(budgets).getOrThrow()
             val data = getAnalyticsDataset(budgets)
             val start = report.startDate
