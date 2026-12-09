@@ -6,6 +6,7 @@
  */
 package com.example.miniproject.screen.management
 
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -133,8 +134,23 @@ fun AnalyticsReportsScreen(
                             vm.repository
                                 .updateFilePath(report.userId, report.reportId, uri.toString())
                                 .getOrThrow()
+                            uri
                         }
-                        .onSuccess { showMessage("Report downloaded.") }
+                        .onSuccess { savedUri ->
+                            val opened =
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW).apply {
+                                            setDataAndType(savedUri, "application/pdf")
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                    )
+                                }.isSuccess
+                            showMessage(
+                                if (opened) "Report downloaded and opened."
+                                else "Report downloaded. Install a PDF viewer to open it."
+                            )
+                        }
                         .onFailure { showMessage(it.message ?: "Unable to download report.") }
                 }
         }
