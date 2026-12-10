@@ -161,7 +161,14 @@ fun MoneeDateField(
                 Icon(Icons.Default.DateRange, contentDescription = "Select $label")
             },
             isError = isError,
-            supportingText = supportingText?.let { message -> { Text(message) } },
+            supportingText = supportingText?.let { message ->
+                {
+                    Text(
+                        message,
+                        color = if (isError) MoneeColors.DangerRed else MoneeColors.Slate500,
+                    )
+                }
+            },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )

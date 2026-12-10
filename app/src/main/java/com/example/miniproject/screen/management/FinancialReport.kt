@@ -162,6 +162,8 @@ fun AnalyticsReportsScreen(
 
     var showGeneratedReportModal by remember { mutableStateOf(false) }
     var pdfExportedBanner by remember { mutableStateOf<String?>(null) }
+    var startDateError by remember { mutableStateOf<String?>(null) }
+    var endDateError by remember { mutableStateOf<String?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -217,34 +219,51 @@ fun AnalyticsReportsScreen(
                                 value = vm.reportStartDate,
                                 onDateSelected = {
                                     vm.updateCustomDateRange(it, vm.reportEndDate)
+                                    startDateError = null
+                                    endDateError = null
                                 },
                                 label = "Start Date",
+                                isError = startDateError != null,
+                                supportingText = startDateError ?: "Tap to select",
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             MoneeDateField(
                                 value = vm.reportEndDate,
                                 onDateSelected = {
                                     vm.updateCustomDateRange(vm.reportStartDate, it)
+                                    endDateError = null
                                 },
                                 label = "End Date",
+                                isError = endDateError != null,
+                                supportingText = endDateError ?: "Tap to select",
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
 
                         Button(
                             onClick = {
-                                scope.launch {
-                                    try {
-                                        vm.createFinancialReport(budgets)
-                                            .onSuccess {
-                                                pdfExportedBanner = null
-                                                showGeneratedReportModal = true
-                                            }
-                                            .onFailure { err ->
-                                                showMessage(err.message ?: "Invalid date range.")
-                                            }
-                                    } catch (error: Exception) {
-                                        showMessage(error.message ?: "Unable to save changes.")
+                                val start = runCatching { LocalDate.parse(vm.reportStartDate) }.getOrNull()
+                                val end = runCatching { LocalDate.parse(vm.reportEndDate) }.getOrNull()
+                                startDateError = if (start == null) "Enter a valid start date." else null
+                                endDateError = when {
+                                    end == null -> "Enter a valid end date."
+                                    start != null && end.isBefore(start) -> "End date must be on or after the start date."
+                                    else -> null
+                                }
+                                if (startDateError == null && endDateError == null) {
+                                    scope.launch {
+                                        try {
+                                            vm.createFinancialReport(budgets)
+                                                .onSuccess {
+                                                    pdfExportedBanner = null
+                                                    showGeneratedReportModal = true
+                                                }
+                                                .onFailure { err ->
+                                                    showMessage(err.message ?: "Invalid date range.")
+                                                }
+                                        } catch (error: Exception) {
+                                            showMessage(error.message ?: "Unable to save changes.")
+                                        }
                                     }
                                 }
                             },
