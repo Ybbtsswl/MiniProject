@@ -789,7 +789,11 @@ fun AddBudgetScreen(
                     val parsedStart = runCatching { LocalDate.parse(startDate) }.getOrNull()
                     val parsedEnd = runCatching { LocalDate.parse(endDate) }.getOrNull()
 
-                    nameError = if (name.isBlank()) "Enter a budget name." else null
+                    nameError = when {
+                        name.isBlank() -> "Enter a budget name."
+                        name.length > 30 -> "Budget name must be 30 characters or fewer."
+                        else -> null
+                    }
                     amountError =
                         if (parsedAmount == null || parsedAmount <= 0) {
                             "Enter a positive budget amount."
@@ -892,6 +896,11 @@ fun BudgetFormDialog(
         )
     }
     var catExpanded by remember { mutableStateOf(false) }
+    var nameError by remember { mutableStateOf<String?>(null) }
+    var amountError by remember { mutableStateOf<String?>(null) }
+    var categoryError by remember { mutableStateOf<String?>(null) }
+    var startDateError by remember { mutableStateOf<String?>(null) }
+    var endDateError by remember { mutableStateOf<String?>(null) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -915,16 +924,26 @@ fun BudgetFormDialog(
                 )
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it },
+                    onValueChange = {
+                        name = it
+                        nameError = null
+                    },
                     label = { Text("Budget Name *") },
+                    isError = nameError != null,
+                    supportingText = nameError?.let { message -> { Text(message) } },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = amountStr,
-                    onValueChange = { amountStr = it },
+                    onValueChange = {
+                        amountStr = it
+                        amountError = null
+                    },
                     label = { Text("Allocated Amount (RM) *") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    isError = amountError != null,
+                    supportingText = amountError?.let { message -> { Text(message) } },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -942,6 +961,14 @@ fun BudgetFormDialog(
                         },
                         modifier = Modifier.fillMaxWidth().clickable { catExpanded = true },
                     )
+                    categoryError?.let { message ->
+                        Text(
+                            message,
+                            color = MoneeColors.DangerRed,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(start = 16.dp, top = 56.dp),
+                        )
+                    }
                     DropdownMenu(
                         expanded = catExpanded,
                         onDismissRequest = { catExpanded = false },
@@ -965,14 +992,25 @@ fun BudgetFormDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MoneeDateField(
                         value = startDate,
-                        onDateSelected = { startDate = it },
+                        onDateSelected = {
+                            startDate = it
+                            startDateError = null
+                            endDateError = null
+                        },
                         label = "Start Date",
+                        isError = startDateError != null,
+                        supportingText = startDateError ?: "Tap to select",
                         modifier = Modifier.weight(1f),
                     )
                     MoneeDateField(
                         value = endDate,
-                        onDateSelected = { endDate = it },
+                        onDateSelected = {
+                            endDate = it
+                            endDateError = null
+                        },
                         label = "End Date",
+                        isError = endDateError != null,
+                        supportingText = endDateError ?: "Tap to select",
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -990,13 +1028,25 @@ fun BudgetFormDialog(
                     }
                     Button(
                         onClick = {
-                            onSave(
-                                name,
-                                amountStr.toDoubleOrNull() ?: 0.0,
-                                category,
-                                startDate,
-                                endDate,
-                            )
+                            val amount = amountStr.toDoubleOrNull()
+                            val start = runCatching { LocalDate.parse(startDate) }.getOrNull()
+                            val end = runCatching { LocalDate.parse(endDate) }.getOrNull()
+                            nameError = when {
+                                name.isBlank() -> "Enter a budget name."
+                                name.length > 30 -> "Budget name must be 30 characters or fewer."
+                                else -> null
+                            }
+                            amountError = if (amount == null || amount <= 0.0) "Enter a positive budget amount." else null
+                            categoryError = if (category.isBlank()) "Choose a category." else null
+                            startDateError = if (start == null) "Enter a valid start date." else null
+                            endDateError = when {
+                                end == null -> "Enter a valid end date."
+                                start != null && end.isBefore(start) -> "End date must be on or after the start date."
+                                else -> null
+                            }
+                            if (nameError == null && amountError == null && categoryError == null && startDateError == null && endDateError == null) {
+                                onSave(name, amount!!, category, startDate, endDate)
+                            }
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),

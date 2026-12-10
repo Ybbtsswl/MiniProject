@@ -1118,6 +1118,7 @@ fun AddSavingsGoalScreen(
     var isSaving by remember { mutableStateOf(false) }
 
     var nameError by remember { mutableStateOf<String?>(null) }
+    var descriptionError by remember { mutableStateOf<String?>(null) }
     var amountError by remember { mutableStateOf<String?>(null) }
     var startDateError by remember { mutableStateOf<String?>(null) }
     var deadlineError by remember { mutableStateOf<String?>(null) }
@@ -1152,9 +1153,14 @@ fun AddSavingsGoalScreen(
 
             OutlinedTextField(
                 value = description,
-                onValueChange = { description = it },
+                onValueChange = {
+                    description = it
+                    descriptionError = null
+                },
                 label = { Text("Description (optional)") },
                 placeholder = { Text("What are you saving for?") },
+                isError = descriptionError != null,
+                supportingText = descriptionError?.let { message -> { Text(message) } },
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -1217,7 +1223,17 @@ fun AddSavingsGoalScreen(
                     val parsedStart = runCatching { LocalDate.parse(startDate) }.getOrNull()
                     val parsedDeadline = runCatching { LocalDate.parse(deadline) }.getOrNull()
 
-                    nameError = if (name.isBlank()) "Enter a goal name." else null
+                    nameError = when {
+                        name.isBlank() -> "Enter a goal name."
+                        name.length > 30 -> "Goal name must be 30 characters or fewer."
+                        else -> null
+                    }
+                    descriptionError =
+                        if (description.length > 250) {
+                            "Description must be 250 characters or fewer."
+                        } else {
+                            null
+                        }
                     amountError =
                         if (parsedAmount == null || parsedAmount <= 0) {
                             "Enter a positive target amount."
@@ -1235,7 +1251,7 @@ fun AddSavingsGoalScreen(
                         }
 
                     if (
-                        nameError == null && amountError == null && startDateError == null &&
+                        nameError == null && descriptionError == null && amountError == null && startDateError == null &&
                             deadlineError == null
                     ) {
                         isSaving = true
@@ -1287,6 +1303,11 @@ fun SavingsGoalFormDialog(
     var deadline by remember {
         mutableStateOf(initial?.deadline ?: LocalDate.now().plusMonths(6).toString())
     }
+    var nameError by remember { mutableStateOf<String?>(null) }
+    var descriptionError by remember { mutableStateOf<String?>(null) }
+    var amountError by remember { mutableStateOf<String?>(null) }
+    var startDateError by remember { mutableStateOf<String?>(null) }
+    var deadlineError by remember { mutableStateOf<String?>(null) }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(24.dp), color = MoneeColors.CardWhite) {
@@ -1302,23 +1323,38 @@ fun SavingsGoalFormDialog(
                 )
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it },
+                    onValueChange = {
+                        name = it
+                        nameError = null
+                    },
                     label = { Text("Goal Name *") },
+                    isError = nameError != null,
+                    supportingText = nameError?.let { message -> { Text(message) } },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = description,
-                    onValueChange = { description = it },
+                    onValueChange = {
+                        description = it
+                        descriptionError = null
+                    },
                     label = { Text("Description") },
+                    isError = descriptionError != null,
+                    supportingText = descriptionError?.let { message -> { Text(message) } },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = targetStr,
-                    onValueChange = { targetStr = it },
+                    onValueChange = {
+                        targetStr = it
+                        amountError = null
+                    },
                     label = { Text("Target Amount (RM) *") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    isError = amountError != null,
+                    supportingText = amountError?.let { message -> { Text(message) } },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1326,15 +1362,26 @@ fun SavingsGoalFormDialog(
                     if (initial == null) {
                         MoneeDateField(
                             value = startDate,
-                            onDateSelected = { startDate = it },
+                            onDateSelected = {
+                                startDate = it
+                                startDateError = null
+                                deadlineError = null
+                            },
                             label = "Start Date",
+                            isError = startDateError != null,
+                            supportingText = startDateError ?: "Tap to select",
                             modifier = Modifier.weight(1f),
                         )
                     }
                     MoneeDateField(
                         value = deadline,
-                        onDateSelected = { deadline = it },
+                        onDateSelected = {
+                            deadline = it
+                            deadlineError = null
+                        },
                         label = "Deadline *",
+                        isError = deadlineError != null,
+                        supportingText = deadlineError ?: "Tap to select",
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -1351,13 +1398,30 @@ fun SavingsGoalFormDialog(
                     }
                     Button(
                         onClick = {
-                            onSave(
-                                name,
-                                description,
-                                targetStr.toDoubleOrNull() ?: 0.0,
-                                startDate,
-                                deadline,
-                            )
+                            val amount = targetStr.toDoubleOrNull()
+                            val start = runCatching { java.time.LocalDate.parse(startDate) }.getOrNull()
+                            val end = runCatching { java.time.LocalDate.parse(deadline) }.getOrNull()
+                            nameError = when {
+                                name.isBlank() -> "Enter a goal name."
+                                name.length > 30 -> "Goal name must be 30 characters or fewer."
+                                else -> null
+                            }
+                            descriptionError =
+                                if (description.length > 250) {
+                                    "Description must be 250 characters or fewer."
+                                } else {
+                                    null
+                                }
+                            amountError = if (amount == null || amount <= 0.0) "Enter a positive target amount." else null
+                            startDateError = if (start == null) "Enter a valid start date." else null
+                            deadlineError = when {
+                                end == null -> "Enter a valid deadline."
+                                start != null && end.isBefore(start) -> "Deadline must be on or after the start date."
+                                else -> null
+                            }
+                            if (nameError == null && descriptionError == null && amountError == null && startDateError == null && deadlineError == null) {
+                                onSave(name, description, amount!!, startDate, deadline)
+                            }
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
@@ -1563,6 +1627,7 @@ fun CreateGroupChallengeDialog(
     var target by remember { mutableStateOf("") }
     var start by remember { mutableStateOf(LocalDate.now().toString()) }
     var deadline by remember { mutableStateOf(LocalDate.now().plusMonths(6).toString()) }
+    var nameError by remember { mutableStateOf<String?>(null) }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(24.dp), color = MoneeColors.CardWhite) {
@@ -1573,8 +1638,13 @@ fun CreateGroupChallengeDialog(
                 Text("Create Group Challenge", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it },
+                    onValueChange = {
+                        name = it
+                        nameError = null
+                    },
                     label = { Text("Challenge Name *") },
+                    isError = nameError != null,
+                    supportingText = nameError?.let { message -> { Text(message) } },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1609,7 +1679,14 @@ fun CreateGroupChallengeDialog(
                     }
                     Button(
                         onClick = {
-                            onCreate(name, target.toDoubleOrNull() ?: 0.0, start, deadline)
+                            nameError = when {
+                                name.isBlank() -> "Enter a challenge name."
+                                name.length > 30 -> "Challenge name must be 30 characters or fewer."
+                                else -> null
+                            }
+                            if (nameError == null) {
+                                onCreate(name, target.toDoubleOrNull() ?: 0.0, start, deadline)
+                            }
                         },
                         modifier = Modifier.weight(1f),
                         colors =
