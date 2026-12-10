@@ -1160,7 +1160,19 @@ fun AddSavingsGoalScreen(
                 label = { Text("Description (optional)") },
                 placeholder = { Text("What are you saving for?") },
                 isError = descriptionError != null,
-                supportingText = descriptionError?.let { message -> { Text(message) } },
+                supportingText = {
+                    Column {
+                        descriptionError?.let { message ->
+                            Text(message, color = MoneeColors.DangerRed)
+                        }
+                        Text(
+                            "${description.length}/250",
+                            color =
+                                if (descriptionError != null) MoneeColors.DangerRed
+                                else MoneeColors.Slate500,
+                        )
+                    }
+                },
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -1230,7 +1242,7 @@ fun AddSavingsGoalScreen(
                     }
                     descriptionError =
                         if (description.length > 250) {
-                            "Description must be 250 characters or fewer."
+                            "Description cannot exceed 250 characters."
                         } else {
                             null
                         }
@@ -1341,7 +1353,19 @@ fun SavingsGoalFormDialog(
                     },
                     label = { Text("Description") },
                     isError = descriptionError != null,
-                    supportingText = descriptionError?.let { message -> { Text(message) } },
+                    supportingText = {
+                        Column {
+                            descriptionError?.let { message ->
+                                Text(message, color = MoneeColors.DangerRed)
+                            }
+                            Text(
+                                "${description.length}/250",
+                                color =
+                                    if (descriptionError != null) MoneeColors.DangerRed
+                                    else MoneeColors.Slate500,
+                            )
+                        }
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1408,7 +1432,7 @@ fun SavingsGoalFormDialog(
                             }
                             descriptionError =
                                 if (description.length > 250) {
-                                    "Description must be 250 characters or fewer."
+                                    "Description cannot exceed 250 characters."
                                 } else {
                                     null
                                 }

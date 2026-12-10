@@ -1221,6 +1221,14 @@ fun BudgetDetailsDialog(
                                     supportingText = expDateError ?: "Tap to select",
                                     modifier = Modifier.fillMaxWidth(),
                                 )
+                                expenseFormError?.let { message ->
+                                    Text(
+                                        text = message,
+                                        color = MoneeColors.DangerRed,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                                 OutlinedTextField(
                                     value = expDesc,
                                     onValueChange = {
@@ -1230,18 +1238,22 @@ fun BudgetDetailsDialog(
                                     },
                                     label = { Text("Description *") },
                                     isError = expDescriptionError != null,
-                                    supportingText = expDescriptionError?.let { message -> { Text(message) } },
+                                    supportingText = {
+                                        Column {
+                                            expDescriptionError?.let { message ->
+                                                Text(message, color = MoneeColors.DangerRed)
+                                            }
+                                            Text(
+                                                "${expDesc.length}/30",
+                                                color =
+                                                    if (expDescriptionError != null) MoneeColors.DangerRed
+                                                    else MoneeColors.Slate500,
+                                            )
+                                        }
+                                    },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                expenseFormError?.let { message ->
-                                    Text(
-                                        text = message,
-                                        color = MoneeColors.DangerRed,
-                                        fontSize = 12.sp,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(
                                         onClick = {
@@ -1270,8 +1282,8 @@ fun BudgetDetailsDialog(
                                             expDescriptionError =
                                                 when {
                                                     expDesc.isBlank() -> "Enter a description."
-                                                    expDesc.length > 250 ->
-                                                        "Description must be 250 characters or fewer."
+                                                    expDesc.length > 30 ->
+                                                        "Description cannot exceed 30 characters."
                                                     else -> null
                                                 }
 
