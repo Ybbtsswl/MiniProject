@@ -654,9 +654,17 @@ private fun ProfileSettingsScreen(
                             nameMessage = "Name cannot be empty."
                             return@TextButton
                         }
+                        if (updatedName.length > 30) {
+                            nameMessage = "Name must be 30 characters or fewer."
+                            return@TextButton
+                        }
                         val currentProfile = profile
                         if (currentProfile == null) {
                             nameMessage = "Profile could not be loaded. Please try again."
+                            return@TextButton
+                        }
+                        if (updatedName.equals(currentProfile.fullName.trim(), ignoreCase = true)) {
+                            nameMessage = "New name must be different from your current name."
                             return@TextButton
                         }
                         nameSaving = true

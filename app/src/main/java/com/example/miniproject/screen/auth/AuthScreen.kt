@@ -301,6 +301,10 @@ fun AuthScreen(
                             "Please enter your name."
                         }
 
+                        registerMode && name.trim().length > 30 -> {
+                            "Name must be 30 characters or fewer."
+                        }
+
                         registerMode && password != confirmPassword -> {
                             "Passwords do not match."
                         }
