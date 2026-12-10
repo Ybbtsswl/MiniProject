@@ -111,8 +111,12 @@ fun IncomeScreen(
         .mapValues { (_, values) -> values.sumOf { it.amount } }
         .toList().sortedByDescending { it.second }
     val tabNames = listOf("All") + categoryTotals.map { it.first }
-    val filteredIncomes = if (selectedTab == "All") monthIncomes
-    else monthIncomes.filter { categoryName(it) == selectedTab }
+    val filteredIncomes = (if (selectedTab == "All") monthIncomes
+    else monthIncomes.filter { categoryName(it) == selectedTab })
+        .sortedWith(
+            compareByDescending<Income> { it.incomeDate }
+                .thenByDescending { it.createdAt }
+        )
 
     Box(modifier = Modifier.fillMaxSize().moneeBackground()) {
         Column(
@@ -395,8 +399,12 @@ private fun IncomeItemRow(income: Income, categoryName: String, categoryIcon: St
             ) { Text(categoryIcon, fontSize = 18.sp) }
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(categoryName, color = MoneeInk, fontWeight = FontWeight.SemiBold)
-                Text(income.description.ifBlank { "Income" }, color = MoneeMuted, fontSize = 12.sp)
+                Text(income.description.ifBlank { "Income" }, color = MoneeInk, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "$categoryName · ${income.incomeDate.take(10)}",
+                    color = MoneeMuted,
+                    fontSize = 12.sp
+                )
             }
             Text("+${formatIncomeAmount(income.amount)}", color = MoneeInk, fontWeight = FontWeight.Bold)
         }

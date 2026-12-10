@@ -93,7 +93,10 @@ fun AllIncomeScreen(
                 String.format(Locale.US, "%.2f", income.amount).contains(q) ||
                 categoryName(income).contains(q, ignoreCase = true)
             inMonth && inPeriod && matchesText
-        }.sortedByDescending { it.incomeDate }
+        }.sortedWith(
+            compareByDescending<Income> { it.incomeDate }
+                .thenByDescending { it.createdAt }
+        )
     }
     val displayMonth = runCatching {
         LocalDate.parse("$selectedMonth-01")
@@ -368,8 +371,12 @@ private fun AllIncomeRow(income: Income, categoryName: String, categoryIcon: Str
             ) { Text(categoryIcon, fontSize = 18.sp) }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(categoryName, color = MoneeInk, fontWeight = FontWeight.SemiBold)
-                Text(income.description.ifBlank { "Income" }, color = MoneeMuted, fontSize = 12.sp)
+                Text(income.description.ifBlank { "Income" }, color = MoneeInk, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "$categoryName · ${income.incomeDate.take(10)}",
+                    color = MoneeMuted,
+                    fontSize = 12.sp
+                )
             }
             Text("+${formatIncomeAmount(income.amount)}", color = MoneeInk, fontWeight = FontWeight.Bold)
         }
