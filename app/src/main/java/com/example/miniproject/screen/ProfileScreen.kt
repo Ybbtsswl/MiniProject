@@ -547,7 +547,7 @@ private fun ProfileSettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = newPassword,
-                        onValueChange = { newPassword = it; passwordMessage = "" },
+                        onValueChange = { newPassword = it.take(10); passwordMessage = "" },
                         label = { Text("New password") },
                         singleLine = true,
                         visualTransformation = if (showNewPassword) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
@@ -560,7 +560,7 @@ private fun ProfileSettingsScreen(
                     )
                     OutlinedTextField(
                         value = confirmPassword,
-                        onValueChange = { confirmPassword = it; passwordMessage = "" },
+                        onValueChange = { confirmPassword = it.take(10); passwordMessage = "" },
                         label = { Text("Confirm new password") },
                         singleLine = true,
                         visualTransformation = if (showConfirmPassword) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
@@ -583,7 +583,9 @@ private fun ProfileSettingsScreen(
                         passwordMessage = when {
                             newPassword.isBlank() -> "Enter a new password."
                             newPassword.length < 6 -> "Password must be at least 6 characters."
+                            newPassword.length > 10 -> "Password must be 10 characters or fewer."
                             confirmPassword.isBlank() -> "Confirm your new password."
+                            confirmPassword.length > 10 -> "Password must be 10 characters or fewer."
                             newPassword != confirmPassword -> "Passwords do not match."
                             else -> ""
                         }

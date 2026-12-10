@@ -214,7 +214,7 @@ fun AuthScreen(
                 label = "Password",
                 value = password,
                 onValueChange = {
-                    password = it
+                    password = if (registerMode) it.take(10) else it
                     error = ""
                 },
                 visible = passwordVisible,
@@ -229,7 +229,7 @@ fun AuthScreen(
                     label = "Confirm password",
                     value = confirmPassword,
                     onValueChange = {
-                        confirmPassword = it
+                        confirmPassword = it.take(10)
                         error = ""
                     },
                     visible = passwordVisible,
@@ -295,6 +295,14 @@ fun AuthScreen(
 
                         password.length < 6 -> {
                             "Password must be at least 6 characters."
+                        }
+
+                        registerMode && password.length > 10 -> {
+                            "Password must be 10 characters or fewer."
+                        }
+
+                        registerMode && confirmPassword.length > 10 -> {
+                            "Password must be 10 characters or fewer."
                         }
 
                         registerMode && name.isBlank() -> {
