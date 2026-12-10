@@ -374,6 +374,7 @@ private fun ProfileSettingsScreen(
     val authRepository = remember { AuthRepository() }
     val themeController = LocalThemeController.current
     var name by remember(profile?.fullName) { mutableStateOf(profile?.fullName.orEmpty()) }
+    var draftName by remember { mutableStateOf("") }
     var newPassword by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var showNewPassword by remember { mutableStateOf(false) }
@@ -414,6 +415,7 @@ private fun ProfileSettingsScreen(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                     .background(ProfileCard).clickable {
                         nameMessage = ""
+                        draftName = name
                         showNameDialog = true
                     }.padding(horizontal = 12.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -634,8 +636,8 @@ private fun ProfileSettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it; nameMessage = "" },
+                        value = draftName,
+                        onValueChange = { draftName = it; nameMessage = "" },
                         label = { Text("Name") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -649,7 +651,7 @@ private fun ProfileSettingsScreen(
                 TextButton(
                     enabled = !nameSaving,
                     onClick = {
-                        val updatedName = name.trim()
+                        val updatedName = draftName.trim()
                         if (updatedName.isBlank()) {
                             nameMessage = "Name cannot be empty."
                             return@TextButton
