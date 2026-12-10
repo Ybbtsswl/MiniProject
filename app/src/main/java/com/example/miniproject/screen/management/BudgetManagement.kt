@@ -434,7 +434,7 @@ fun BudgetManagementScreen(
             BudgetDetailsDialog(
                 budget = liveBudget,
                 onDismiss = { detailsBudgetId = null },
-                onAddExpense = { amount, date, desc ->
+                onAddExpense = { amount, date, desc, complete ->
                     scope.launch {
                         try {
                             vm.addExpenseToBudget(liveBudget.budgetId, amount, date, desc)
@@ -442,11 +442,12 @@ fun BudgetManagementScreen(
                                     SupabaseClient.instance.auth.currentUserOrNull()?.id?.let { uid ->
                                         BudgetNotificationScheduler.checkNow(context, uid)
                                     }
+                                    complete(null)
                                     showMessage(it)
                                 }
-                                .onFailure { showMessage(it.message ?: "Error adding expense") }
+                                .onFailure { complete(it.message ?: "Error adding expense") }
                         } catch (error: Exception) {
-                            showMessage(error.message ?: "Unable to save changes.")
+                            complete(error.message ?: "Unable to save changes.")
                         }
                     }
                 },
@@ -1074,7 +1075,7 @@ fun BudgetFormDialog(
 fun BudgetDetailsDialog(
     budget: Budget,
     onDismiss: () -> Unit,
-    onAddExpense: (Double, String, String) -> Unit,
+    onAddExpense: (Double, String, String, (String?) -> Unit) -> Unit,
 ) {
     var showExpenseForm by remember { mutableStateOf(false) }
     var expAmt by remember { mutableStateOf("") }
@@ -1083,6 +1084,7 @@ fun BudgetDetailsDialog(
     var expAmountError by remember { mutableStateOf<String?>(null) }
     var expDateError by remember { mutableStateOf<String?>(null) }
     var expDescriptionError by remember { mutableStateOf<String?>(null) }
+    var expenseFormError by remember { mutableStateOf<String?>(null) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1197,6 +1199,7 @@ fun BudgetDetailsDialog(
                                     onValueChange = {
                                         expAmt = it
                                         expAmountError = null
+                                        expenseFormError = null
                                     },
                                     label = { Text("Amount (RM)") },
                                     keyboardOptions =
@@ -1211,6 +1214,7 @@ fun BudgetDetailsDialog(
                                     onDateSelected = {
                                         expDate = it
                                         expDateError = null
+                                        expenseFormError = null
                                     },
                                     label = "Date",
                                     isError = expDateError != null,
@@ -1222,6 +1226,7 @@ fun BudgetDetailsDialog(
                                     onValueChange = {
                                         expDesc = it
                                         expDescriptionError = null
+                                        expenseFormError = null
                                     },
                                     label = { Text("Description *") },
                                     isError = expDescriptionError != null,
@@ -1229,6 +1234,14 @@ fun BudgetDetailsDialog(
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
+                                expenseFormError?.let { message ->
+                                    Text(
+                                        text = message,
+                                        color = MoneeColors.DangerRed,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(
                                         onClick = {
@@ -1236,6 +1249,7 @@ fun BudgetDetailsDialog(
                                             expAmountError = null
                                             expDateError = null
                                             expDescriptionError = null
+                                            expenseFormError = null
                                         },
                                         modifier = Modifier.weight(1f),
                                     ) {
@@ -1265,10 +1279,16 @@ fun BudgetDetailsDialog(
                                                 expAmountError == null && expDateError == null &&
                                                     expDescriptionError == null
                                             ) {
-                                                onAddExpense(amount!!, expDate, expDesc)
-                                                expAmt = ""
-                                                expDesc = ""
-                                                showExpenseForm = false
+                                                onAddExpense(amount!!, expDate, expDesc) { error ->
+                                                    if (error == null) {
+                                                        expAmt = ""
+                                                        expDesc = ""
+                                                        expenseFormError = null
+                                                        showExpenseForm = false
+                                                    } else {
+                                                        expenseFormError = error
+                                                    }
+                                                }
                                             }
                                         },
                                         modifier = Modifier.weight(1f),
