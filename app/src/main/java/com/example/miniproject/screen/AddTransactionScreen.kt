@@ -445,7 +445,9 @@ fun AddTransactionScreen(
                 onValueChange = {
                     if (it.length <= 30) {
                         description = it
-                        mainDescriptionError = false
+                        // Keep the limit error visible after the rejected 31st character.
+                        // Clear it when the user deletes characters below the limit.
+                        if (it.length < 30) mainDescriptionError = false
                     } else {
                         mainDescriptionError = true
                     }
@@ -1391,7 +1393,7 @@ private fun ReceiptDraftCard(
                 onValueChange = {
                     if (it.length <= 30) {
                         onChange(draft.copy(description = it))
-                        descriptionError = false
+                        if (it.length < 30) descriptionError = false
                     } else {
                         descriptionError = true
                     }
