@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -54,8 +55,10 @@ import com.example.miniproject.ui.theme.MoneeYellowSoft
 import com.example.miniproject.ui.theme.MoneeSurface
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
@@ -534,6 +537,7 @@ private fun DetailRow(label: String, value: String) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EditIncomeDialog(
     income: Income,
@@ -545,6 +549,7 @@ internal fun EditIncomeDialog(
     var description by remember { mutableStateOf(income.description) }
     var date by remember { mutableStateOf(income.incomeDate) }
     var selectedCategoryId by remember { mutableStateOf(income.categoryId) }
+    var showDatePicker by remember { mutableStateOf(false) }
     val valid = amount.toDoubleOrNull()?.let { it > 0 } == true &&
         date.isNotBlank() && selectedCategoryId != null
 
@@ -589,12 +594,30 @@ internal fun EditIncomeDialog(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                EditIncomeField(
-                    value = date,
-                    onValueChange = { date = it },
-                    label = "Date",
-                    keyboardType = KeyboardType.Text
-                )
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = date,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Date") },
+                        singleLine = true,
+                        trailingIcon = {
+                            Icon(
+                                Icons.Default.DateRange,
+                                contentDescription = "Select date",
+                                tint = MoneeAmber
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = moneeFieldColors(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clickable { showDatePicker = true }
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
                 EditIncomeField(
                     value = description,
@@ -638,6 +661,47 @@ internal fun EditIncomeDialog(
                     ) { Text("Save", fontWeight = FontWeight.SemiBold) }
                 }
             }
+        }
+    }
+
+    if (showDatePicker) {
+        val startDate = runCatching { LocalDate.parse(date) }.getOrNull() ?: LocalDate.now()
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = startDate.atStartOfDay(ZoneOffset.UTC)
+                .toInstant()
+                .toEpochMilli()
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { millis ->
+                        date = Instant.ofEpochMilli(millis)
+                            .atZone(ZoneOffset.UTC)
+                            .toLocalDate()
+                            .toString()
+                    }
+                    showDatePicker = false
+                }) {
+                    Text("OK", fontWeight = FontWeight.SemiBold, color = MoneeAmber)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Cancel", color = MoneeMuted)
+                }
+            }
+        ) {
+            DatePicker(
+                state = pickerState,
+                colors = DatePickerDefaults.colors(
+                    selectedDayContainerColor = MoneeYellow,
+                    selectedDayContentColor = MoneeInk,
+                    todayDateBorderColor = MoneeYellow,
+                    titleContentColor = MoneeInk,
+                    headlineContentColor = MoneeInk
+                )
+            )
         }
     }
 }
