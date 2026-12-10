@@ -1080,6 +1080,9 @@ fun BudgetDetailsDialog(
     var expAmt by remember { mutableStateOf("") }
     var expDate by remember { mutableStateOf(LocalDate.now().toString()) }
     var expDesc by remember { mutableStateOf("") }
+    var expAmountError by remember { mutableStateOf<String?>(null) }
+    var expDateError by remember { mutableStateOf<String?>(null) }
+    var expDescriptionError by remember { mutableStateOf<String?>(null) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1191,43 +1194,82 @@ fun BudgetDetailsDialog(
                                 )
                                 OutlinedTextField(
                                     value = expAmt,
-                                    onValueChange = { expAmt = it },
+                                    onValueChange = {
+                                        expAmt = it
+                                        expAmountError = null
+                                    },
                                     label = { Text("Amount (RM)") },
                                     keyboardOptions =
                                         KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    isError = expAmountError != null,
+                                    supportingText = expAmountError?.let { message -> { Text(message) } },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                                 MoneeDateField(
                                     value = expDate,
-                                    onDateSelected = { expDate = it },
+                                    onDateSelected = {
+                                        expDate = it
+                                        expDateError = null
+                                    },
                                     label = "Date",
+                                    isError = expDateError != null,
+                                    supportingText = expDateError ?: "Tap to select",
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                                 OutlinedTextField(
                                     value = expDesc,
-                                    onValueChange = { expDesc = it },
+                                    onValueChange = {
+                                        expDesc = it
+                                        expDescriptionError = null
+                                    },
                                     label = { Text("Description *") },
+                                    isError = expDescriptionError != null,
+                                    supportingText = expDescriptionError?.let { message -> { Text(message) } },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(
-                                        onClick = { showExpenseForm = false },
+                                        onClick = {
+                                            showExpenseForm = false
+                                            expAmountError = null
+                                            expDateError = null
+                                            expDescriptionError = null
+                                        },
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         Text("Cancel", color = MoneeColors.Slate700)
                                     }
                                     Button(
                                         onClick = {
-                                            onAddExpense(
-                                                expAmt.toDoubleOrNull() ?: 0.0,
-                                                expDate,
-                                                expDesc,
-                                            )
-                                            expAmt = ""
-                                            expDesc = ""
-                                            showExpenseForm = false
+                                            val amount = expAmt.toDoubleOrNull()
+                                            val date = runCatching { LocalDate.parse(expDate) }.getOrNull()
+                                            expAmountError =
+                                                if (amount == null || amount <= 0.0) {
+                                                    "Enter a positive amount."
+                                                } else {
+                                                    null
+                                                }
+                                            expDateError =
+                                                if (date == null) "Enter a valid date." else null
+                                            expDescriptionError =
+                                                when {
+                                                    expDesc.isBlank() -> "Enter a description."
+                                                    expDesc.length > 250 ->
+                                                        "Description must be 250 characters or fewer."
+                                                    else -> null
+                                                }
+
+                                            if (
+                                                expAmountError == null && expDateError == null &&
+                                                    expDescriptionError == null
+                                            ) {
+                                                onAddExpense(amount!!, expDate, expDesc)
+                                                expAmt = ""
+                                                expDesc = ""
+                                                showExpenseForm = false
+                                            }
                                         },
                                         modifier = Modifier.weight(1f),
                                         colors =
