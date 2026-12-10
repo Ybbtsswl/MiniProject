@@ -61,6 +61,7 @@ fun RegistrationOtpScreen(
 ) {
     var otp by rememberSaveable { mutableStateOf("") }
     var message by rememberSaveable { mutableStateOf("") }
+    var messageIsError by rememberSaveable { mutableStateOf(false) }
     var isLoading by rememberSaveable { mutableStateOf(false) }
     var secondsRemaining by rememberSaveable { mutableIntStateOf(OTP_WINDOW_SECONDS) }
     var showRegistrationSuccess by rememberSaveable { mutableStateOf(false) }
@@ -139,7 +140,11 @@ fun RegistrationOtpScreen(
 
         if (message.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
-            Text(message, color = Color(0xFFB3261E), fontSize = 13.sp)
+            Text(
+                message,
+                color = if (messageIsError) Color(0xFFB3261E) else MoneeMuted,
+                fontSize = 13.sp
+            )
         }
 
         Spacer(Modifier.height(20.dp))
@@ -149,8 +154,15 @@ fun RegistrationOtpScreen(
                 isLoading = true
                 scope.launch {
                     onVerify(otp)
-                        .onSuccess { showRegistrationSuccess = true }
-                        .onFailure { message = "Incorrect or expired OTP. Please try again." }
+                        .onSuccess {
+                            message = ""
+                            messageIsError = false
+                            showRegistrationSuccess = true
+                        }
+                        .onFailure {
+                            message = "Incorrect or expired OTP. Please try again."
+                            messageIsError = true
+                        }
                     isLoading = false
                 }
             },
@@ -162,13 +174,21 @@ fun RegistrationOtpScreen(
         Button(
             enabled = !isLoading,
             onClick = {
+                message = ""
+                messageIsError = false
+                isLoading = true
                 scope.launch {
                     onResend().onSuccess {
                         otp = ""
                         message = "A new OTP was sent."
+                        messageIsError = false
                         secondsRemaining = OTP_WINDOW_SECONDS
                     }
-                        .onFailure { message = "Unable to resend the OTP." }
+                        .onFailure {
+                            message = "Unable to resend the OTP. Please wait and try again."
+                            messageIsError = true
+                        }
+                    isLoading = false
                 }
             },
             colors = ButtonDefaults.textButtonColors(contentColor = Ink)
