@@ -510,7 +510,7 @@ fun AddTransactionScreen(
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = "Automatically log this amount monthly",
+                            text = "Automatically add this income based on your chosen frequency",
                             style = MaterialTheme.typography.bodySmall,
                             color = MoneeMuted,
                             fontSize = 11.sp
@@ -531,7 +531,7 @@ fun AddTransactionScreen(
                 }
                 if (repeatIncome) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("Payment schedule", fontSize = 12.sp, color = MoneeMuted)
+                    Text("Frequency", fontSize = 12.sp, color = MoneeMuted)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Monthly", "Weekly").forEach { frequency ->
                             MoneeChip(
@@ -1296,7 +1296,7 @@ private fun IncomeDraftCard(
             }
             if (draft.repeatIncome) {
                 Spacer(modifier = Modifier.height(6.dp))
-                Text("Payment schedule", fontSize = 12.sp, color = MoneeMuted)
+                Text("Frequency", fontSize = 12.sp, color = MoneeMuted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Monthly", "Weekly").forEach { frequency ->
                         MoneeChip(
