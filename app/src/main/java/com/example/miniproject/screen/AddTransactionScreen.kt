@@ -71,6 +71,16 @@ private data class ReceiptDraft(
     val manual: Boolean = false                      // added with "Add another expense"
 )
 
+private data class IncomeDraft(
+    val id: String = UUID.randomUUID().toString(),
+    val description: String = "",
+    val amount: String = "",
+    val date: String = LocalDate.now().toString(),
+    val categoryId: String? = null,
+    val repeatIncome: Boolean = false,
+    val recurringFrequency: String = "Monthly"
+)
+
 // addExpense reports back through a callback; this lets us save several one after another
 private suspend fun ExpenseViewModel.addExpenseAndWait(expense: Expense): Pair<Boolean, String> =
     suspendCancellableCoroutine { cont ->
@@ -128,11 +138,13 @@ fun AddTransactionScreen(
     var scanNotes by remember { mutableStateOf<List<String>>(emptyList()) }
     var scanError by remember { mutableStateOf<String?>(null) }
     var drafts by remember { mutableStateOf<List<ReceiptDraft>>(emptyList()) }
+    var incomeDrafts by remember { mutableStateOf<List<IncomeDraft>>(emptyList()) }
     var isSavingAll by remember { mutableStateOf(false) }
     var showAddCategory by remember { mutableStateOf(false) }
     var isSavingCategory by remember { mutableStateOf(false) }
     var categorySaveError by remember { mutableStateOf<String?>(null) }
     var showAddIncomeCategory by remember { mutableStateOf(false) }
+    var incomeCategoryTargetDraftId by remember { mutableStateOf<String?>(null) }
     var isSavingIncomeCategory by remember { mutableStateOf(false) }
     var incomeCategorySaveError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -398,6 +410,7 @@ fun AddTransactionScreen(
                                 color = MoneeMuted
                             )
                             AddIncomeCategoryChip(onClick = {
+                                incomeCategoryTargetDraftId = null
                                 incomeCategorySaveError = null
                                 showAddIncomeCategory = true
                             })
@@ -416,6 +429,7 @@ fun AddTransactionScreen(
                         }
                         item {
                             AddIncomeCategoryChip(onClick = {
+                                incomeCategoryTargetDraftId = null
                                 incomeCategorySaveError = null
                                 showAddIncomeCategory = true
                             })
@@ -612,6 +626,64 @@ fun AddTransactionScreen(
                 }
             }
 
+            if (!isExpense) {
+                if (incomeDrafts.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "More income (${incomeDrafts.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        TextButton(onClick = { incomeDrafts = emptyList() }, enabled = !isSavingAll) {
+                            Text("Clear all", color = MoneeAmber)
+                        }
+                    }
+                    incomeDrafts.forEach { draft ->
+                        key(draft.id) {
+                            IncomeDraftCard(
+                                draft = draft,
+                                categories = incomeCategories,
+                                enabled = !isSavingAll,
+                                onChange = { updated ->
+                                    incomeDrafts = incomeDrafts.map {
+                                        if (it.id == updated.id) updated else it
+                                    }
+                                },
+                                onRemove = {
+                                    incomeDrafts = incomeDrafts.filterNot { it.id == draft.id }
+                                },
+                                onAddCategory = {
+                                    incomeCategoryTargetDraftId = draft.id
+                                    incomeCategorySaveError = null
+                                    showAddIncomeCategory = true
+                                }
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(if (incomeDrafts.isEmpty()) 16.dp else 0.dp))
+                OutlinedButton(
+                    onClick = {
+                        incomeDrafts = incomeDrafts + IncomeDraft()
+                        error = null
+                    },
+                    enabled = !isSavingAll,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(50.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MoneeBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MoneeInk)
+                ) {
+                    Text("+ Add another income", fontWeight = FontWeight.SemiBold)
+                }
+            }
+
             error?.let {
                 Text(
                     text = it,
@@ -714,6 +786,130 @@ fun AddTransactionScreen(
                         }
                         return@MoneeGradientButton
                     }
+
+                    if (!isExpense && incomeDrafts.isNotEmpty()) {
+                        val includeForm = amount.isNotBlank()
+                        val problem = when {
+                            userId == null -> "User not logged in"
+                            includeForm && (value == null || value <= 0.0) -> "Enter a valid amount"
+                            includeForm && selectedIncomeCategoryId == null -> "Pick a category"
+                            else -> incomeDrafts.firstNotNullOfOrNull { draft ->
+                                val label = draft.description.ifBlank { "an income" }
+                                val parsedDate = runCatching { LocalDate.parse(draft.date) }.getOrNull()
+                                when {
+                                    draft.amount.toDoubleOrNull()?.let { it > 0.0 } != true ->
+                                        "Enter a valid amount for $label"
+                                    parsedDate == null ->
+                                        "Use the date format yyyy-MM-dd for $label"
+                                    draft.categoryId == null ->
+                                        "Pick a category for $label"
+                                    else -> null
+                                }
+                            }
+                        }
+                        if (problem != null) {
+                            error = problem
+                        } else if (userId != null && !isSavingAll) {
+                            error = null
+                            isSavingAll = true
+                            saveScope.launch {
+                                var saved = 0
+                                var mainSaved = !includeForm
+                                var firstError: String? = null
+
+                                if (includeForm && value != null && selectedIncomeCategoryId != null) {
+                                    val mainIncome = Income(
+                                        userId = userId,
+                                        amount = value,
+                                        categoryId = selectedIncomeCategoryId,
+                                        incomeDate = runCatching {
+                                            LocalDate.parse(
+                                                displayDate,
+                                                DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy")
+                                            ).toString()
+                                        }.getOrDefault(displayDate),
+                                        description = description.trim().ifEmpty { "" }
+                                    )
+                                    val result = if (repeatIncome) {
+                                        incomeRepository.addRecurringIncome(
+                                            userId = userId,
+                                            categoryId = selectedIncomeCategoryId,
+                                            amount = value,
+                                            startDate = mainIncome.incomeDate,
+                                            frequency = recurringFrequency
+                                        ).fold(
+                                            onSuccess = { recurring ->
+                                                incomeRepository.addIncome(
+                                                    mainIncome.copy(recurringIncomeId = recurring.recurringIncomeId)
+                                                )
+                                            },
+                                            onFailure = { Result.failure(it) }
+                                        )
+                                    } else {
+                                        incomeRepository.addIncome(mainIncome)
+                                    }
+                                    result.onSuccess { saved++; mainSaved = true }
+                                        .onFailure { firstError = it.message }
+                                }
+
+                                val failed = mutableListOf<IncomeDraft>()
+                                incomeDrafts.forEach { draft ->
+                                    val draftIncome = Income(
+                                        userId = userId,
+                                        amount = draft.amount.toDouble(),
+                                        categoryId = draft.categoryId,
+                                        incomeDate = draft.date,
+                                        description = draft.description.trim()
+                                    )
+                                    val result = if (draft.repeatIncome) {
+                                        incomeRepository.addRecurringIncome(
+                                            userId = userId,
+                                            categoryId = draft.categoryId,
+                                            amount = draft.amount.toDouble(),
+                                            startDate = draft.date,
+                                            frequency = draft.recurringFrequency
+                                        ).fold(
+                                            onSuccess = { recurring ->
+                                                incomeRepository.addIncome(
+                                                    draftIncome.copy(recurringIncomeId = recurring.recurringIncomeId)
+                                                )
+                                            },
+                                            onFailure = { Result.failure(it) }
+                                        )
+                                    } else {
+                                        incomeRepository.addIncome(draftIncome)
+                                    }
+                                    result.onSuccess { saved++ }
+                                        .onFailure {
+                                            failed += draft
+                                            if (firstError == null) firstError = it.message
+                                        }
+                                }
+
+                                incomeDrafts = failed
+                                if (mainSaved && includeForm) {
+                                    amount = ""
+                                    description = ""
+                                }
+                                isSavingAll = false
+
+                                if (failed.isEmpty() && mainSaved) {
+                                    Toast.makeText(
+                                        context,
+                                        if (saved == 1) "Income saved" else "$saved incomes saved",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    onSaveSuccess()
+                                } else {
+                                    error = "$saved saved, ${failed.size + if (mainSaved) 0 else 1} failed" +
+                                            (firstError?.let { ": $it" } ?: "") +
+                                            ". Fix them and save again."
+                                }
+                            }
+                        }
+                        return@MoneeGradientButton
+                    }
+
                     when {
                         value == null || value <= 0.0 -> error = "Enter a valid amount"
                         isExpense && selectedCategoryId == null -> error = "Pick a category"
@@ -808,6 +1004,8 @@ fun AddTransactionScreen(
                         isExpense && isSavingAll -> "Saving..."
                         isExpense && drafts.isNotEmpty() -> "✓ Save $count Expenses"
                         isExpense -> "✓ Save Expense"
+                        isSavingAll -> "Saving..."
+                        incomeDrafts.isNotEmpty() -> "✓ Save ${incomeDrafts.size + if (amount.isNotBlank()) 1 else 0} Incomes"
                         else -> "✓ Save Income"
                     },
                     fontWeight = FontWeight.SemiBold,
@@ -911,7 +1109,16 @@ fun AddTransactionScreen(
                             .onSuccess { saved ->
                                 incomeCategories = (incomeCategories + saved)
                                     .distinctBy { it.incomeCategoryId }
-                                selectedIncomeCategoryId = saved.incomeCategoryId
+                                if (incomeCategoryTargetDraftId == null) {
+                                    selectedIncomeCategoryId = saved.incomeCategoryId
+                                } else {
+                                    incomeDrafts = incomeDrafts.map { draft ->
+                                        if (draft.id == incomeCategoryTargetDraftId) {
+                                            draft.copy(categoryId = saved.incomeCategoryId)
+                                        } else draft
+                                    }
+                                }
+                                incomeCategoryTargetDraftId = null
                                 showAddIncomeCategory = false
                             }
                             .onFailure {
@@ -951,6 +1158,197 @@ fun AddTransactionScreen(
                 }
             },
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun IncomeDraftCard(
+    draft: IncomeDraft,
+    categories: List<IncomeCategory>,
+    enabled: Boolean,
+    onChange: (IncomeDraft) -> Unit,
+    onRemove: () -> Unit,
+    onAddCategory: () -> Unit
+) {
+    val fieldShape = RoundedCornerShape(12.dp)
+    var showDatePicker by remember(draft.id) { mutableStateOf(false) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MoneeBorder)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Income", fontWeight = FontWeight.SemiBold, color = MoneeInk)
+                IconButton(onClick = onRemove, enabled = enabled, modifier = Modifier.size(24.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "Remove income", tint = MoneeMuted)
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+
+            OutlinedTextField(
+                value = draft.description,
+                onValueChange = { onChange(draft.copy(description = it.take(30))) },
+                label = { Text("Description") },
+                supportingText = { Text("${draft.description.length}/30") },
+                singleLine = true,
+                enabled = enabled,
+                shape = fieldShape,
+                colors = moneeFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = draft.amount,
+                    onValueChange = { value ->
+                        if (value.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
+                            onChange(draft.copy(amount = value))
+                        }
+                    },
+                    label = { Text("Amount") },
+                    singleLine = true,
+                    enabled = enabled,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = fieldShape,
+                    colors = moneeFieldColors(),
+                    modifier = Modifier.weight(1f)
+                )
+                Box(modifier = Modifier.weight(1f)) {
+                    OutlinedTextField(
+                        value = draft.date,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Date") },
+                        singleLine = true,
+                        enabled = enabled,
+                        leadingIcon = {
+                            Icon(Icons.Default.DateRange, contentDescription = "Select date", tint = MoneeAmber)
+                        },
+                        shape = fieldShape,
+                        colors = moneeFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clickable(enabled = enabled) { showDatePicker = true }
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (categories.isEmpty()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("No income categories available", color = MoneeMuted, fontSize = 13.sp)
+                    AddIncomeCategoryChip(onClick = onAddCategory)
+                }
+            } else {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(categories) { category ->
+                        IncomeCategoryChip(
+                            label = category.name,
+                            icon = category.icon,
+                            selected = draft.categoryId == category.incomeCategoryId,
+                            onClick = { if (enabled) onChange(draft.copy(categoryId = category.incomeCategoryId)) }
+                        )
+                    }
+                    item { AddIncomeCategoryChip(onClick = onAddCategory) }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("Repeat this income", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                    Text("Automatically log this income", color = MoneeMuted, fontSize = 11.sp)
+                }
+                Switch(
+                    checked = draft.repeatIncome,
+                    onCheckedChange = { if (enabled) onChange(draft.copy(repeatIncome = it)) },
+                    enabled = enabled,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = MoneeYellow,
+                        checkedBorderColor = MoneeYellow,
+                        uncheckedThumbColor = Color.White,
+                        uncheckedTrackColor = MoneeBorder,
+                        uncheckedBorderColor = MoneeBorder
+                    )
+                )
+            }
+            if (draft.repeatIncome) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text("Payment schedule", fontSize = 12.sp, color = MoneeMuted)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Monthly", "Weekly").forEach { frequency ->
+                        MoneeChip(
+                            selected = draft.recurringFrequency == frequency,
+                            onClick = {
+                                if (enabled) onChange(draft.copy(recurringFrequency = frequency))
+                            }
+                        ) { Text(frequency, fontSize = 12.sp) }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = runCatching {
+                LocalDate.parse(draft.date)
+                    .atStartOfDay(ZoneOffset.UTC)
+                    .toInstant()
+                    .toEpochMilli()
+            }.getOrNull()
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { millis ->
+                        val selectedDate = Instant.ofEpochMilli(millis)
+                            .atZone(ZoneOffset.UTC)
+                            .toLocalDate()
+                        onChange(draft.copy(date = selectedDate.toString()))
+                    }
+                    showDatePicker = false
+                }) { Text("OK", color = MoneeYellow) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Cancel", color = MoneeMuted)
+                }
+            },
+            colors = DatePickerDefaults.colors(containerColor = Color.White)
+        ) {
+            DatePicker(
+                state = pickerState,
+                colors = DatePickerDefaults.colors(
+                    containerColor = Color.White,
+                    selectedDayContainerColor = MoneeYellow,
+                    selectedDayContentColor = Color.White,
+                    todayDateBorderColor = MoneeYellow,
+                    navigationContentColor = MoneeYellow
+                )
+            )
+        }
     }
 }
 
