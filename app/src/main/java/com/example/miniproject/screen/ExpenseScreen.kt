@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.miniproject.data.Category
 import com.example.miniproject.data.Expense
+import com.example.miniproject.offline.OfflineStatus
 import com.example.miniproject.ui.theme.MiniProjectTheme
 import com.example.miniproject.ui.theme.MoneeAmber
 import com.example.miniproject.ui.theme.MoneeBorder
@@ -144,6 +145,8 @@ fun ExpenseScreen(
                 // same width as the back button so the title stays centred
                 Spacer(modifier = Modifier.width(48.dp))
             }
+
+            OfflineStatus(Modifier.padding(top = 8.dp))
 
             Spacer(modifier = Modifier.height(16.dp))
 

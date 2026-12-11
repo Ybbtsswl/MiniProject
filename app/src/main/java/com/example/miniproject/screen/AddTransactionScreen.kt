@@ -43,6 +43,7 @@ import com.example.miniproject.data.Expense
 import com.example.miniproject.data.Income
 import com.example.miniproject.data.IncomeCategory
 import com.example.miniproject.notification.BudgetNotificationScheduler
+import com.example.miniproject.offline.OfflineStatus
 import com.example.miniproject.repository.IncomeRepository
 import com.example.miniproject.receipt.ReceiptData
 import com.example.miniproject.receipt.ReceiptScanButton
@@ -294,6 +295,8 @@ fun AddTransactionScreen(
                     modifier = Modifier.align(Alignment.Center)
                 )
             }
+
+            OfflineStatus(Modifier.padding(top = 8.dp))
 
             Spacer(modifier = Modifier.height(24.dp))
 
@@ -868,7 +871,11 @@ fun AddTransactionScreen(
                                     viewModel.addExpense(newExpense) { success, message ->
                                         if (success) {
                                             BudgetNotificationScheduler.checkNow(context, userId)
-                                            Toast.makeText(context, "Expense saved", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(
+                                                context,
+                                                if (message.startsWith("Saved offline")) message else "Expense saved",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
                                             onSaveSuccess()
                                         } else {
                                             error = message
@@ -1185,7 +1192,7 @@ private fun CategoryNameDialog(
 
 // A small (i) icon: press and hold it to see a short tip in a small bubble; let go and it disappears
 @Composable
-fun InfoTip(title: String, message: String, modifier: Modifier = Modifier) {
+internal fun InfoTip(title: String, message: String, modifier: Modifier = Modifier) {
     var show by remember { mutableStateOf(false) }
     val gapPx = with(LocalDensity.current) { 8.dp.roundToPx() }
     val positionProvider = remember(gapPx) {

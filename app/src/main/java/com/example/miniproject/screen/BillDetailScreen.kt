@@ -25,6 +25,8 @@ import com.example.miniproject.data.SplitAllocation
 import com.example.miniproject.data.SplitBill
 import com.example.miniproject.data.SplitItem
 import com.example.miniproject.data.SplitMember
+import com.example.miniproject.offline.OfflineStatus
+import com.example.miniproject.offline.OfflineSync
 import com.example.miniproject.ui.theme.MoneeAmber
 import com.example.miniproject.ui.theme.MoneeBorder
 import com.example.miniproject.ui.theme.MoneeGradientButton
@@ -85,11 +87,11 @@ fun SplitBillDetailScreen(
     val context = LocalContext.current
     val markPaid: (String) -> Unit = { id ->
         onSettleMember(id)
-        Toast.makeText(context, "Marked as paid", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, savedMessage("Marked as paid"), Toast.LENGTH_LONG).show()
     }
     val settleBill: () -> Unit = {
         onSettleBill()
-        Toast.makeText(context, "Bill marked as settled", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, savedMessage("Bill marked as settled"), Toast.LENGTH_LONG).show()
     }
 
     // The creator is the payer: they are saved as payerId on every item
@@ -166,7 +168,7 @@ fun SplitBillDetailScreen(
                     .padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                item { Spacer(modifier = Modifier.height(4.dp)) }
+                item { OfflineStatus(Modifier.padding(top = 4.dp)) }
 
                 errorMessage?.let { msg ->
                     item {
@@ -230,7 +232,7 @@ fun SplitBillDetailScreen(
                 TextButton(onClick = {
                     showDeleteDialog = false
                     onDelete()
-                    Toast.makeText(context, "Split bill deleted", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, savedMessage("Split bill deleted"), Toast.LENGTH_LONG).show()
                 }) {
                     Text("Delete", color = MoneeRed, fontWeight = FontWeight.SemiBold)
                 }

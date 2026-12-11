@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.miniproject.data.SplitBill
+import com.example.miniproject.offline.OfflineStatus
+import com.example.miniproject.offline.OfflineSync
 import com.example.miniproject.ui.theme.MiniProjectTheme
 import com.example.miniproject.ui.theme.MoneeBorder
 import com.example.miniproject.ui.theme.MoneeChip
@@ -161,6 +163,7 @@ fun SplitBillScreen(
                     .padding(horizontal = 20.dp)
                     .verticalScroll(rememberScrollState())
             ) {
+                OfflineStatus(Modifier.padding(top = 8.dp))
                 if (uiState.isLoading) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = MoneeYellow)
@@ -310,7 +313,7 @@ fun SplitBillScreen(
                 TextButton(
                     onClick = {
                         viewModel.deleteBill(bill.splitBillId, userId, currentMonth)
-                        Toast.makeText(context, "Split bill deleted", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, savedMessage("Split bill deleted"), Toast.LENGTH_LONG).show()
                         billToDelete = null
                     }
                 ) {

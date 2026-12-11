@@ -1,6 +1,8 @@
 package com.example.miniproject.screen
 
 import android.widget.Toast
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
@@ -38,6 +40,8 @@ import com.example.miniproject.data.SplitAllocation
 import com.example.miniproject.data.SplitBill
 import com.example.miniproject.data.SplitItem
 import com.example.miniproject.data.SplitMember
+import com.example.miniproject.offline.OfflineStatus
+import com.example.miniproject.offline.OfflineSync
 import com.example.miniproject.receipt.ReceiptData
 import com.example.miniproject.receipt.ReceiptScanButton
 import com.example.miniproject.ui.theme.MiniProjectTheme
@@ -73,6 +77,11 @@ data class ExpenseItemState(
 )
 
 // Each assignee's share of one item (before SST / service charge)
+// "Group saved" -> "Group saved offline. It will sync when you're back online" while there is no internet.
+// forceOffline is for results already known to be queued (e.g. a bill with a temporary "local-" id).
+internal fun savedMessage(done: String, forceOffline: Boolean = false): String =
+    if (forceOffline || !OfflineSync.isOnlineNow()) "$done offline. It will sync when you're back online" else done
+
 private fun itemShares(st: ExpenseItemState): Map<String, Double> {
     val ids = st.assignedMemberIds
     if (ids.isEmpty()) return emptyMap()
@@ -117,7 +126,6 @@ enum class ManageStart { ADD_PEOPLE, EDIT_GROUP, CREATE_GROUP }
 private enum class ManagePage { ADD_PEOPLE, EDIT_GROUP, NEW_GROUP }
 
 private val DECIMAL_REGEX = Regex("^\\d*\\.?\\d*$")
-private const val MAX_AMOUNT_DIGITS = 12   // an amount can have at most 12 digits in total
 
 // One key per real person, so the same friend isn't listed twice when he is in several groups
 private fun personKey(p: TempParticipant): String =
@@ -139,6 +147,8 @@ fun AddSplitBillScreen(
     editBillId: String? = null            // set = edit this bill instead of creating a new one
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    // Receipt scanning needs the internet (the AI reads the receipt on the server)
+    val isOnline by OfflineSync.isOnline.collectAsState()
 
     // Load saved groups when screen opens
     LaunchedEffect(Unit) {
@@ -175,7 +185,7 @@ fun AddSplitBillScreen(
 
     LaunchedEffect(editBillId) {
         if (editBillId == null) return@LaunchedEffect
-        viewModel.loadBillDetail(editBillId)
+        viewModel.loadBillDetail(editBillId, userId)
             .onSuccess { d ->
                 editBill = d.bill
                 billTitle = d.bill.title
@@ -278,7 +288,7 @@ fun AddSplitBillScreen(
     // Pick a saved group from the dropdown: you + that group's members become the participants
     fun selectGroup(groupId: String, groupName: String, announce: Boolean = true) {
         scope.launch {
-            viewModel.loadGroupMembers(groupId).onSuccess { saved ->
+            viewModel.loadGroupMembers(groupId, userId).onSuccess { saved ->
                 val people = saved
                     .filter { it.userId != userId }
                     .map { m ->
@@ -409,7 +419,7 @@ fun AddSplitBillScreen(
                 items = items,
                 allocations = allocations,
                 onSuccess = {
-                    Toast.makeText(context, "Split bill updated", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, savedMessage("Split bill updated"), Toast.LENGTH_LONG).show()
                     onSuccess()
                 },
                 onError = { }
@@ -420,8 +430,14 @@ fun AddSplitBillScreen(
                 members = members,
                 items = items,
                 allocations = allocations,
-                onSuccess = {
-                    Toast.makeText(context, "Split bill created", Toast.LENGTH_SHORT).show()
+                onSuccess = { billId ->
+                    // a bill made without internet has a temporary "local-" id until it syncs
+                    val offline = billId.startsWith(OfflineSync.LOCAL_PREFIX)
+                    Toast.makeText(
+                        context,
+                        if (offline) savedMessage("Split bill created", forceOffline = true) else "Split bill created",
+                        Toast.LENGTH_LONG
+                    ).show()
                     onSuccess()
                 },
                 onError = { }
@@ -465,6 +481,7 @@ fun AddSplitBillScreen(
                 verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
                 item {
+                    OfflineStatus(Modifier)
                     OutlinedTextField(
                         value = billTitle,
                         onValueChange = { billTitle = it },
@@ -478,10 +495,38 @@ fun AddSplitBillScreen(
 
                 item {
                     Column {
-                        ReceiptScanButton(
-                            onResult = { applyReceipt(it) },
-                            onError = { scanError = it }
-                        )
+                        Box {
+                            ReceiptScanButton(
+                                modifier = Modifier.alpha(if (isOnline) 1f else 0.45f),
+                                onResult = { applyReceipt(it) },
+                                onError = { scanError = it }
+                            )
+                            // Offline: the overlay catches the tap so the scanner never opens
+                            if (!isOnline) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {
+                                            Toast.makeText(
+                                                context,
+                                                "No internet: receipt scanning is unavailable. Please add the items manually.",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                )
+                            }
+                        }
+                        if (!isOnline) {
+                            Text(
+                                text = "Receipt scanning needs internet. You can still add the items manually and the bill will sync later.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MoneeMuted,
+                                modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+                            )
+                        }
                         scanError?.let {
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -572,12 +617,12 @@ fun AddSplitBillScreen(
                                             trailingIcon = {
                                                 IconButton(
                                                     onClick = {
-                                                        viewModel.deleteGroup(group.groupId)
+                                                        viewModel.deleteGroup(group.groupId, userId)
                                                         if (group.groupId == selectedGroupId) {
                                                             selectedGroupId = ""
                                                             selectedGroup = ""
                                                         }
-                                                        Toast.makeText(context, "Group deleted", Toast.LENGTH_SHORT).show()
+                                                        Toast.makeText(context, savedMessage("Group deleted"), Toast.LENGTH_LONG).show()
                                                     },
                                                     modifier = Modifier.size(28.dp)
                                                 ) {
@@ -883,7 +928,7 @@ fun ManageGroupDialog(
     LaunchedEffect(uiState.groups) {
         val loaded = mutableMapOf<String, List<GroupMember>>()
         uiState.groups.forEach { g ->
-            viewModel.loadGroupMembers(g.groupId).onSuccess { loaded[g.groupId] = it }
+            viewModel.loadGroupMembers(g.groupId, currentUserId).onSuccess { loaded[g.groupId] = it }
         }
         groupMembers = loaded
     }
@@ -928,7 +973,7 @@ fun ManageGroupDialog(
     fun startEditing(group: ParticipantGroup) {
         scope.launch {
             val members = groupMembers[group.groupId]
-                ?: viewModel.loadGroupMembers(group.groupId).getOrNull().orEmpty()
+                ?: viewModel.loadGroupMembers(group.groupId, currentUserId).getOrNull().orEmpty()
             editingGroup = group
             editName = group.name
             editSelected = members.filter { it.userId != currentUserId }.map { memberKey(it) }.toSet()
@@ -1187,7 +1232,7 @@ fun ManageGroupDialog(
                                             saving = false
                                             groupMembers = groupMembers + (group.groupId to members)
                                             editingGroup = null
-                                            Toast.makeText(context, "Group updated", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, savedMessage("Group updated"), Toast.LENGTH_LONG).show()
                                             onGroupChanged(group.groupId, updated.name)
                                         },
                                         onError = { saving = false }
@@ -1221,7 +1266,7 @@ fun ManageGroupDialog(
                                     members = buildMembers(newGroup.groupId, newSelected),
                                     onSuccess = {
                                         saving = false
-                                        Toast.makeText(context, "Group saved", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, savedMessage("Group saved"), Toast.LENGTH_LONG).show()
                                         newName = ""
                                         newSelected = emptySet()
                                         onDismiss()   // the new group now shows in the dropdown
@@ -1378,7 +1423,6 @@ fun ExpenseItemCard(
         mutableStateOf(if (itemState.item.amount == 0.0) "" else itemState.item.amount.toString())
     }
     var quantityText by remember(itemId) { mutableStateOf(itemState.item.quantity.toString()) }
-    var amountTooLong by remember(itemId) { mutableStateOf(false) }
 
     val assignees = itemState.assignedMemberIds
     val itemTotal = itemState.item.amount * itemState.item.quantity
@@ -1427,21 +1471,12 @@ fun ExpenseItemCard(
                     value = amountText,
                     onValueChange = { text ->
                         if (text.matches(DECIMAL_REGEX)) {
-                            if (text.count { it.isDigit() } > MAX_AMOUNT_DIGITS) {
-                                amountTooLong = true          // at most 12 digits in total
-                            } else {
-                                amountTooLong = false
-                                amountText = text
-                                onUpdate(itemState.copy(item = itemState.item.copy(amount = text.toDoubleOrNull() ?: 0.0)))
-                            }
+                            amountText = text
+                            onUpdate(itemState.copy(item = itemState.item.copy(amount = text.toDoubleOrNull() ?: 0.0)))
                         }
                     },
                     label = { Text("Unit price") },
                     prefix = { Text("RM ") },
-                    isError = amountTooLong,
-                    supportingText = if (amountTooLong) {
-                        { Text("Max 12 digits") }
-                    } else null,
                     modifier = Modifier.weight(2f),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1598,7 +1633,7 @@ fun ExpenseItemCard(
                             OutlinedTextField(
                                 value = textValue,
                                 onValueChange = { newText ->
-                                    if (newText.matches(DECIMAL_REGEX) && newText.count { it.isDigit() } <= MAX_AMOUNT_DIGITS) {
+                                    if (newText.matches(DECIMAL_REGEX)) {
                                         textValue = newText
                                         val newAmt = newText.toDoubleOrNull() ?: 0.0
                                         onUpdate(

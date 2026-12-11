@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -116,6 +117,7 @@ fun DashboardScreen(
     val incomeRepository = remember { IncomeRepository() }
     val lifecycleOwner = LocalLifecycleOwner.current
     var userName by remember { mutableStateOf<String?>(null) }
+    var selectedTransaction by remember { mutableStateOf<TransactionRow?>(null) }
 
     // Always use the authenticated user's full_name from the profiles table.
     LaunchedEffect(userId) {
@@ -182,7 +184,8 @@ fun DashboardScreen(
                         onBudget = onBudget,
                         onSavings = onSavings,
                         onReports = onReports,
-                        onSeeAllTransactions = onSeeAllTransactions
+                        onSeeAllTransactions = onSeeAllTransactions,
+                        onTransactionClick = { selectedTransaction = it }
                     )
                     1 -> FinancialReportScreen(userId = userId, onBack = { selectedTab = 0 })
                     2 -> SplitBillScreen(
@@ -200,6 +203,10 @@ fun DashboardScreen(
             }
         }
     }
+
+    selectedTransaction?.let { t ->
+        TransactionDetailDialog(t = t, onDismiss = { selectedTransaction = null })
+    }
 }
 
 @Composable
@@ -214,7 +221,8 @@ private fun DashboardContent(
     onBudget: () -> Unit,
     onSavings: () -> Unit,
     onReports: () -> Unit,
-    onSeeAllTransactions: () -> Unit
+    onSeeAllTransactions: () -> Unit,
+    onTransactionClick: (TransactionRow) -> Unit
 ) {
     // Total balance is OVERALL: every income minus every expense up to today (not just this month)
     val todayKey = today.toString()
@@ -255,7 +263,11 @@ private fun DashboardContent(
         )
         Spacer(modifier = Modifier.height(24.dp))
 
-        TransactionList(transactions = transactions, onSeeAll = onSeeAllTransactions)
+        TransactionList(
+            transactions = transactions,
+            onSeeAll = onSeeAllTransactions,
+            onItemClick = onTransactionClick
+        )
         Spacer(modifier = Modifier.height(12.dp))
     }
 }
@@ -665,12 +677,12 @@ private fun QuickActionGrid(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = PaddingValues(horizontal = 4.dp)
     ) {
-        item { QuickAction("✓", "Income", Color(0xFFFFE58A), onClick = onIncome) }
-        item { QuickAction("📄", "Expenses", Color(0xFFBDE3F4), onClick = onExpense) }
+        item { QuickAction("\uD83D\uDCB0", "Income", Color(0xFFFFE58A), onClick = onIncome) }
+        item { QuickAction("\uD83D\uDCB8", "Expenses", Color(0xFFBDE3F4), onClick = onExpense) }
         item { QuickAction("📈", "Analytics", Color(0xFFF7B3AC), onClick = onReports) }
         item { QuickAction("📋", "Split Bill", Color(0xFFE8CC78), onClick = onSplitBill) }
         item { QuickAction("🐷", "Savings", Color(0xFFFFE9A6), onClick = onSavings) }
-        item { QuickAction("⊘", "Budget", Color(0xFFE6E6E6), onClick = onBudget) }
+        item { QuickAction("\uD83D\uDCA1", "Budget", Color(0xFFE6E6E6), onClick = onBudget) }
     }
     QuickActionScrollBar(state = quickActionsState)
 }
@@ -801,7 +813,9 @@ internal data class TransactionRow(
     val date: String,
     val amount: Double,
     val isIncome: Boolean,
-    val isSplit: Boolean
+    val isSplit: Boolean,
+    val description: String = "",   // what the user typed (may be empty)
+    val category: String = ""       // expenses only
 )
 
 // Expenses + income merged into one list, newest first (shared with AllTransactionsScreen)
@@ -813,7 +827,9 @@ internal fun buildTransactions(expenses: List<Expense>, incomes: List<Income>): 
             date = it.date,
             amount = it.amount,
             isIncome = false,
-            isSplit = it.isFromSplit
+            isSplit = it.isFromSplit,
+            description = it.description,
+            category = it.category
         )
     }
     val fromIncomes = incomes.map {
@@ -823,14 +839,19 @@ internal fun buildTransactions(expenses: List<Expense>, incomes: List<Income>): 
             date = it.incomeDate,
             amount = it.amount,
             isIncome = true,
-            isSplit = false
+            isSplit = false,
+            description = it.description
         )
     }
     return (fromExpenses + fromIncomes).sortedByDescending { it.date }
 }
 
 @Composable
-private fun TransactionList(transactions: List<TransactionRow>, onSeeAll: () -> Unit) {
+private fun TransactionList(
+    transactions: List<TransactionRow>,
+    onSeeAll: () -> Unit,
+    onItemClick: (TransactionRow) -> Unit
+) {
     val shape = RoundedCornerShape(22.dp)
 
     Column(
@@ -867,7 +888,7 @@ private fun TransactionList(transactions: List<TransactionRow>, onSeeAll: () -> 
             )
         } else {
             latest.forEachIndexed { index, t ->
-                TransactionItem(t)
+                TransactionItem(t, onClick = { onItemClick(t) })
                 if (index != latest.lastIndex) {
                     HorizontalDivider(color = MoneeBorder.copy(alpha = 0.6f))
                 }
@@ -877,7 +898,7 @@ private fun TransactionList(transactions: List<TransactionRow>, onSeeAll: () -> 
 }
 
 @Composable
-internal fun TransactionItem(t: TransactionRow) {
+internal fun TransactionItem(t: TransactionRow, onClick: (() -> Unit)? = null) {
     val icon = when {
         t.isIncome -> "💰"
         t.isSplit -> "📋"
@@ -889,6 +910,13 @@ internal fun TransactionItem(t: TransactionRow) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button, onClick = onClick)
+                } else Modifier
+            )
             .padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -927,6 +955,84 @@ internal fun TransactionItem(t: TransactionRow) {
             color = amountColor,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+// Read-only details of one transaction (tap a row on the dashboard)
+@Composable
+private fun TransactionDetailDialog(t: TransactionRow, onDismiss: () -> Unit) {
+    val amountColor = if (t.isIncome) IncomeGreen else MoneeRed
+    val sign = if (t.isIncome) "+" else "-"
+    val icon = when {
+        t.isIncome -> "💰"
+        t.isSplit -> "📋"
+        else -> "🧾"
+    }
+    val type = when {
+        t.isIncome -> "Income"
+        t.isSplit -> "Expense (from a split bill)"
+        else -> "Expense"
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MoneeCream,
+            shadowElevation = 8.dp,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(if (t.isIncome) Color(0xFFDDF3E4) else MoneeYellowSoft),
+                    contentAlignment = Alignment.Center
+                ) { Text(icon, fontSize = 26.sp) }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "$sign${formatCurrency(t.amount)}",
+                    color = amountColor,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+
+                DetailRow("Type", type)
+                if (!t.isIncome && t.category.isNotBlank()) DetailRow("Category", t.category)
+                DetailRow("Date", formatDate(t.date))
+                if (t.description.isNotBlank()) DetailRow("Description", t.description)
+
+                Spacer(modifier = Modifier.height(8.dp))
+                TextButton(onClick = onDismiss) {
+                    Text("Close", color = MoneeAmber, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(text = label, color = MoneeMuted, fontSize = 13.sp)
+        Spacer(modifier = Modifier.width(16.dp))
+        Text(
+            text = value,
+            color = MoneeInk,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
         )
     }
 }

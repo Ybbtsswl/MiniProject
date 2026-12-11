@@ -6,8 +6,10 @@ import com.example.miniproject.data.GroupMember
 import com.example.miniproject.data.ParticipantGroup
 import com.example.miniproject.data.SplitAllocation
 import com.example.miniproject.data.SplitBill
-import com.example.miniproject.data.SplitMember
 import com.example.miniproject.data.SplitItem
+import com.example.miniproject.data.SplitMember
+import com.example.miniproject.offline.OfflineSync
+import com.example.miniproject.offline.OfflineUnavailableException
 import com.example.miniproject.repository.ExpenseRepository
 import com.example.miniproject.repository.SplitBillRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +48,76 @@ class SplitBillViewModel(
     private val _uiState = MutableStateFlow(SplitBillUiState())
     val uiState: StateFlow<SplitBillUiState> = _uiState.asStateFlow()
 
+    // Remembered so the lists can refresh by themselves after offline changes are synced
+    private var lastUserId: String? = null
+    private var lastMonth: LocalDate = LocalDate.now()
+
+    init {
+        viewModelScope.launch {
+            OfflineSync.synced.collect {
+                lastUserId?.let { loadBills(it, lastMonth) }
+            }
+        }
+    }
+
+    private fun computeMonthSummary(
+        userId: String,
+        allBills: List<SplitBill>,
+        selectedMonth: LocalDate,
+        detailsByBillId: Map<String, BillDetailData>
+    ): SplitBillUiState {
+        val monthStr = selectedMonth.format(DateTimeFormatter.ofPattern("yyyy-MM"))
+        val filtered = allBills.filter { bill ->
+            bill.billDate.startsWith(monthStr, ignoreCase = true)
+        }
+
+        val openSplits = filtered.count {
+            it.status.equals("ACTIVE", ignoreCase = true)
+        }
+        val settledAmount = filtered
+            .filter { it.status.equals("SETTLED", ignoreCase = true) }
+            .sumOf { it.totalAmount }
+
+        var youOwe = 0.0
+        var owedToYou = 0.0
+
+        filtered.forEach { bill ->
+            val detail = detailsByBillId[bill.splitBillId] ?: return@forEach
+            detail.allocations.forEach { alloc ->
+                val item = detail.items.find { it.splitItemId == alloc.splitItemId }
+                val member = detail.members.find { it.splitMemberId == alloc.splitMemberId }
+
+                if (member != null && item != null) {
+                    val isPayer = item.payerId == member.splitMemberId
+                    when {
+                        member.userId == userId && !alloc.isPaid && !isPayer -> {
+                            youOwe += alloc.shareAmount
+                        }
+                        item.payerId?.let { payerId ->
+                            val payer = detail.members.find { it.splitMemberId == payerId }
+                            payer?.userId == userId &&
+                                    member.userId != userId &&
+                                    !alloc.isPaid
+                        } == true -> {
+                            owedToYou += alloc.shareAmount
+                        }
+                    }
+                }
+            }
+        }
+
+        return _uiState.value.copy(
+            bills = allBills,
+            filteredBills = filtered,
+            youOwe = youOwe,
+            owedToYou = owedToYou,
+            openSplits = openSplits,
+            settledAmount = settledAmount,
+            isLoading = false,
+            error = null
+        )
+    }
+
     fun clearSearch() {
         _uiState.value = _uiState.value.copy(
             searchedUser = null,
@@ -56,6 +128,14 @@ class SplitBillViewModel(
 
     fun searchUserById(userId: String) {
         viewModelScope.launch {
+            if (!OfflineSync.isOnlineNow()) {
+                _uiState.value = _uiState.value.copy(
+                    isSearching = false,
+                    searchError = "User search requires an internet connection."
+                )
+                return@launch
+            }
+
             _uiState.value = _uiState.value.copy(
                 isSearching = true,
                 searchError = null,
@@ -64,6 +144,7 @@ class SplitBillViewModel(
 
             repo.searchUserById(userId)
                 .onSuccess { userData ->
+                    OfflineSync.markReachable(true)
                     if (userData != null) {
                         val name = userData["name"]
                             ?: userData["full_name"]
@@ -80,6 +161,7 @@ class SplitBillViewModel(
                     }
                 }
                 .onFailure { err ->
+                    if (OfflineSync.isNetworkError(err)) OfflineSync.markReachable(false)
                     _uiState.value = _uiState.value.copy(
                         isSearching = false,
                         searchError = err.message ?: "Search failed"
@@ -89,92 +171,87 @@ class SplitBillViewModel(
     }
 
     fun loadBills(userId: String, selectedMonth: LocalDate = LocalDate.now()) {
+        lastUserId = userId
+        lastMonth = selectedMonth
         viewModelScope.launch {
+            if (OfflineSync.ready) OfflineSync.rememberUser(userId)
             _uiState.value = _uiState.value.copy(
                 isLoading = true,
                 error = null
             )
 
-            repo.getSplitBillsForUser(userId)
-                .onSuccess { allBills ->
-                    val monthStr = selectedMonth.format(DateTimeFormatter.ofPattern("yyyy-MM"))
-                    val filtered = allBills.filter { bill ->
-                        bill.billDate.startsWith(monthStr, ignoreCase = true)
-                    }
+            val monthStr = selectedMonth.format(DateTimeFormatter.ofPattern("yyyy-MM"))
 
-                    val openSplits = filtered.count {
-                        it.status.equals("ACTIVE", ignoreCase = true)
-                    }
-                    val settledAmount = filtered
-                        .filter { it.status.equals("SETTLED", ignoreCase = true) }
-                        .sumOf { it.totalAmount }
-
-                    var youOwe = 0.0
-                    var owedToYou = 0.0
-
-                    filtered.forEach { bill ->
-                        repo.getMembers(bill.splitBillId).getOrNull()?.let { members ->
-                            repo.getItems(bill.splitBillId).getOrNull()?.let { items ->
-                                repo.getAllocations(bill.splitBillId).getOrNull()?.forEach { alloc ->
-                                    val item = items.find { it.splitItemId == alloc.splitItemId }
-                                    val member = members.find { it.splitMemberId == alloc.splitMemberId }
-
-                                    if (member != null && item != null) {
-                                        val isPayer = item.payerId == member.splitMemberId
-
-                                        when {
-                                            member.userId == userId && !alloc.isPaid && !isPayer -> {
-                                                youOwe += alloc.shareAmount
-                                            }
-                                            item.payerId?.let { payerId ->
-                                                val payer = members.find { it.splitMemberId == payerId }
-                                                payer?.userId == userId &&
-                                                        member.userId != userId &&
-                                                        !alloc.isPaid
-                                            } == true -> {
-                                                owedToYou += alloc.shareAmount
-                                            }
-                                        }
-                                    }
-                                }
+            if (!OfflineSync.isOnlineNow()) {
+                val cachedBills = if (OfflineSync.ready) OfflineSync.readSplitBills(userId) else null
+                if (cachedBills != null) {
+                    val details = mutableMapOf<String, BillDetailData>()
+                    cachedBills
+                        .filter { it.billDate.startsWith(monthStr, ignoreCase = true) }
+                        .forEach { b ->
+                            OfflineSync.readBillBundle(userId, b.splitBillId)?.let { bundle ->
+                                details[b.splitBillId] = BillDetailData(
+                                    bill = bundle.bill,
+                                    members = bundle.members,
+                                    items = bundle.items,
+                                    allocations = bundle.allocations
+                                )
                             }
                         }
-                    }
-
+                    _uiState.value = computeMonthSummary(userId, cachedBills, selectedMonth, details)
+                } else {
                     _uiState.value = _uiState.value.copy(
-                        bills = allBills,
-                        filteredBills = filtered,
-                        youOwe = youOwe,
-                        owedToYou = owedToYou,
-                        openSplits = openSplits,
-                        settledAmount = settledAmount,
-                        isLoading = false
+                        isLoading = false,
+                        error = "No saved split bills on this phone yet. Connect to internet to load."
                     )
                 }
-                .onFailure { err ->
-                    _uiState.value = _uiState.value.copy(
-                        error = err.message ?: "Failed to load bills",
-                        isLoading = false
-                    )
-                }
-        }
-    }
-
-    // Loads EVERY bill (all months) into `bills` for the "All Split Bills" screen.
-    // The month view's filteredBills and totals are left untouched, so going back to the
-    // Split bills screen still shows the month it was on.
-    fun loadAllBills(userId: String) {
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+                return@launch
+            }
 
             repo.getSplitBillsForUser(userId)
                 .onSuccess { allBills ->
-                    _uiState.value = _uiState.value.copy(
-                        bills = allBills,
-                        isLoading = false
-                    )
+                    OfflineSync.markReachable(true)
+                    if (OfflineSync.ready) OfflineSync.cacheSplitBills(userId, allBills)
+
+                    val details = mutableMapOf<String, BillDetailData>()
+                    allBills
+                        .filter { it.billDate.startsWith(monthStr, ignoreCase = true) }
+                        .forEach { bill ->
+                            val members = repo.getMembers(bill.splitBillId).getOrNull()
+                            val items = repo.getItems(bill.splitBillId).getOrNull()
+                            val allocs = repo.getAllocations(bill.splitBillId).getOrNull()
+                            if (members != null && items != null && allocs != null) {
+                                if (OfflineSync.ready) {
+                                    OfflineSync.cacheBillBundle(userId, bill, members, items, allocs)
+                                }
+                                details[bill.splitBillId] = BillDetailData(bill, members, items, allocs)
+                            }
+                        }
+
+                    _uiState.value = computeMonthSummary(userId, allBills, selectedMonth, details)
                 }
                 .onFailure { err ->
+                    if (OfflineSync.isNetworkError(err)) {
+                        OfflineSync.markReachable(false)
+                        val cachedBills = if (OfflineSync.ready) OfflineSync.readSplitBills(userId) else null
+                        if (cachedBills != null) {
+                            val details = mutableMapOf<String, BillDetailData>()
+                            cachedBills
+                                .filter { it.billDate.startsWith(monthStr, ignoreCase = true) }
+                                .forEach { b ->
+                                    OfflineSync.readBillBundle(userId, b.splitBillId)?.let { bundle ->
+                                        details[b.splitBillId] = BillDetailData(
+                                            bill = bundle.bill,
+                                            members = bundle.members,
+                                            items = bundle.items,
+                                            allocations = bundle.allocations
+                                        )
+                                    }
+                                }
+                            _uiState.value = computeMonthSummary(userId, cachedBills, selectedMonth, details)
+                            return@onFailure
+                        }
+                    }
                     _uiState.value = _uiState.value.copy(
                         error = err.message ?: "Failed to load bills",
                         isLoading = false
@@ -183,10 +260,54 @@ class SplitBillViewModel(
         }
     }
 
+    fun loadAllBills(userId: String) {
+        viewModelScope.launch {
+            if (OfflineSync.ready) OfflineSync.rememberUser(userId)
+            _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+
+            if (!OfflineSync.isOnlineNow()) {
+                val cached = if (OfflineSync.ready) OfflineSync.readSplitBills(userId) else null
+                if (cached != null) {
+                    _uiState.value = _uiState.value.copy(bills = cached, isLoading = false, error = null)
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        error = "No saved split bills on this phone yet.",
+                        isLoading = false
+                    )
+                }
+                return@launch
+            }
+
+            repo.getSplitBillsForUser(userId)
+                .onSuccess { allBills ->
+                    OfflineSync.markReachable(true)
+                    if (OfflineSync.ready) OfflineSync.cacheSplitBills(userId, allBills)
+                    _uiState.value = _uiState.value.copy(
+                        bills = allBills,
+                        isLoading = false
+                    )
+                }
+                .onFailure { err ->
+                    if (OfflineSync.isNetworkError(err)) {
+                        OfflineSync.markReachable(false)
+                        val cached = if (OfflineSync.ready) OfflineSync.readSplitBills(userId) else null
+                        if (cached != null) {
+                            _uiState.value = _uiState.value.copy(bills = cached, isLoading = false, error = null)
+                            return@onFailure
+                        }
+                    }
+                    _uiState.value = _uiState.value.copy(
+                        error = err.message ?: "Failed to load bills",
+                        isLoading = false
+                    )
+                }
+        }
+    }
+
+    // FIX: the return type was cut off ("Result>") and would not compile
     suspend fun calculateSettlements(billId: String): Result<Map<String, Double>> {
         return try {
             val items = repo.getItems(billId).getOrThrow()
-            val members = repo.getMembers(billId).getOrThrow()
 
             val balances = mutableMapOf<String, Double>()
 
@@ -212,19 +333,46 @@ class SplitBillViewModel(
     // ==========================================
     fun loadGroups(userId: String) {
         viewModelScope.launch {
+            if (OfflineSync.ready) OfflineSync.rememberUser(userId)
             _uiState.value = _uiState.value.copy(
                 isLoadingGroups = true,
                 error = null
             )
 
+            if (!OfflineSync.isOnlineNow()) {
+                val cached = if (OfflineSync.ready) OfflineSync.readGroups(userId) else null
+                _uiState.value = _uiState.value.copy(
+                    groups = cached.orEmpty(),
+                    isLoadingGroups = false
+                )
+                return@launch
+            }
+
             repo.getGroupsForUser(userId)
                 .onSuccess { groups ->
+                    OfflineSync.markReachable(true)
+                    if (OfflineSync.ready) {
+                        val pairs = groups.map { g ->
+                            val m = repo.getGroupMembers(g.groupId).getOrNull().orEmpty()
+                            g to m
+                        }
+                        // replaceAll: drops groups deleted elsewhere and temporary offline copies
+                        OfflineSync.cacheGroups(userId, pairs, replaceAll = true)
+                    }
                     _uiState.value = _uiState.value.copy(
                         groups = groups,
                         isLoadingGroups = false
                     )
                 }
                 .onFailure { err ->
+                    if (OfflineSync.isNetworkError(err)) {
+                        OfflineSync.markReachable(false)
+                        val cached = if (OfflineSync.ready) OfflineSync.readGroups(userId) else null
+                        if (cached != null) {
+                            _uiState.value = _uiState.value.copy(groups = cached, isLoadingGroups = false)
+                            return@onFailure
+                        }
+                    }
                     _uiState.value = _uiState.value.copy(
                         error = err.message ?: "Failed to load groups",
                         isLoadingGroups = false
@@ -240,15 +388,41 @@ class SplitBillViewModel(
         onError: (String) -> Unit = {}
     ) {
         viewModelScope.launch {
+            if (!OfflineSync.isOnlineNow()) {
+                // the waiting change is merged into what is shown, so nothing else is cached here
+                if (OfflineSync.ready) OfflineSync.queueCreateGroup(group.userId, group, members)
+                _uiState.value = _uiState.value.copy(
+                    groups = _uiState.value.groups + group,
+                    error = null
+                )
+                onSuccess(group.groupId)
+                return@launch
+            }
+
             repo.createGroupWithMembers(group, members)
                 .onSuccess { groupId ->
+                    OfflineSync.markReachable(true)
+                    val savedGroup = group.copy(groupId = groupId)
+                    if (OfflineSync.ready) {
+                        OfflineSync.cacheGroups(group.userId, listOf(savedGroup to members))
+                    }
                     _uiState.value = _uiState.value.copy(
-                        groups = _uiState.value.groups + group.copy(groupId = groupId),
+                        groups = _uiState.value.groups + savedGroup,
                         error = null
                     )
                     onSuccess(groupId)
                 }
                 .onFailure { err ->
+                    if (OfflineSync.isNetworkError(err) && OfflineSync.ready) {
+                        OfflineSync.markReachable(false)
+                        OfflineSync.queueCreateGroup(group.userId, group, members)
+                        _uiState.value = _uiState.value.copy(
+                            groups = _uiState.value.groups + group,
+                            error = null
+                        )
+                        onSuccess(group.groupId)
+                        return@onFailure
+                    }
                     val msg = err.message ?: "Failed to create group"
                     _uiState.value = _uiState.value.copy(error = msg)
                     onError(msg)
@@ -256,18 +430,56 @@ class SplitBillViewModel(
         }
     }
 
-    suspend fun loadGroupMembers(groupId: String): Result<List<GroupMember>> =
-        repo.getGroupMembers(groupId)
+    suspend fun loadGroupMembers(groupId: String, userId: String? = null): Result<List<GroupMember>> {
+        if (!OfflineSync.isOnlineNow()) {
+            val cached = userId?.let { OfflineSync.readGroupMembers(it, groupId) }
+            return if (cached != null) Result.success(cached)
+            else Result.failure(OfflineUnavailableException("Group members are not cached offline."))
+        }
 
-    fun deleteGroup(groupId: String) {
+        return repo.getGroupMembers(groupId)
+            .onSuccess { list ->
+                OfflineSync.markReachable(true)
+                userId?.let { if (OfflineSync.ready) OfflineSync.cacheGroupMembers(it, groupId, list) }
+            }
+            .onFailure { err ->
+                if (OfflineSync.isNetworkError(err)) {
+                    OfflineSync.markReachable(false)
+                    userId?.let { OfflineSync.readGroupMembers(it, groupId) }?.let {
+                        return Result.success(it)
+                    }
+                }
+            }
+    }
+
+    fun deleteGroup(groupId: String, userId: String? = null) {
         viewModelScope.launch {
+            if (!OfflineSync.isOnlineNow()) {
+                userId?.let { if (OfflineSync.ready) OfflineSync.queueDeleteGroup(it, groupId) }
+                _uiState.value = _uiState.value.copy(
+                    groups = _uiState.value.groups.filter { it.groupId != groupId }
+                )
+                return@launch
+            }
+
             repo.deleteGroup(groupId)
                 .onSuccess {
+                    OfflineSync.markReachable(true)
+                    // otherwise the deleted group would come back from the saved copy while offline
+                    userId?.let { if (OfflineSync.ready) OfflineSync.removeCachedGroup(it, groupId) }
                     _uiState.value = _uiState.value.copy(
                         groups = _uiState.value.groups.filter { it.groupId != groupId }
                     )
                 }
                 .onFailure { err ->
+                    if (OfflineSync.isNetworkError(err)) {
+                        OfflineSync.markReachable(false)
+                        userId?.let { if (OfflineSync.ready) OfflineSync.queueDeleteGroup(it, groupId) }
+                        _uiState.value = _uiState.value.copy(
+                            groups = _uiState.value.groups.filter { it.groupId != groupId }
+                        )
+                        return@onFailure
+                    }
                     _uiState.value = _uiState.value.copy(
                         error = err.message ?: "Failed to delete group"
                     )
@@ -283,18 +495,50 @@ class SplitBillViewModel(
         val settlements: Map<String, Double> = emptyMap()
     )
 
-    suspend fun loadBillDetail(billId: String): Result<BillDetailData> {
-        return try {
-            // Fetch from the database: a fresh ViewModel instance has no cached bills
-            val bill = repo.getSplitBill(billId).getOrThrow()
+    suspend fun loadBillDetail(billId: String, userId: String? = null): Result<BillDetailData> {
+        if (!OfflineSync.isOnlineNow()) {
+            val cached = userId?.let { OfflineSync.readBillBundle(it, billId) }
+            return if (cached != null) {
+                Result.success(
+                    BillDetailData(
+                        bill = cached.bill,
+                        members = cached.members,
+                        items = cached.items,
+                        allocations = cached.allocations
+                    )
+                )
+            } else {
+                Result.failure(OfflineUnavailableException("Bill details are not saved offline."))
+            }
+        }
 
+        return try {
+            val bill = repo.getSplitBill(billId).getOrThrow()
             val members = repo.getMembers(billId).getOrThrow()
             val items = repo.getItems(billId).getOrThrow()
             val allocations = repo.getAllocations(billId).getOrThrow()
             val settlements = calculateSettlements(billId).getOrNull() ?: emptyMap()
 
+            OfflineSync.markReachable(true)
+            userId?.let {
+                if (OfflineSync.ready) OfflineSync.cacheBillBundle(it, bill, members, items, allocations)
+            }
+
             Result.success(BillDetailData(bill, members, items, allocations, settlements))
         } catch (e: Exception) {
+            if (OfflineSync.isNetworkError(e)) {
+                OfflineSync.markReachable(false)
+                userId?.let { OfflineSync.readBillBundle(it, billId) }?.let { cached ->
+                    return Result.success(
+                        BillDetailData(
+                            bill = cached.bill,
+                            members = cached.members,
+                            items = cached.items,
+                            allocations = cached.allocations
+                        )
+                    )
+                }
+            }
             Result.failure(e)
         }
     }
@@ -313,6 +557,17 @@ class SplitBillViewModel(
                 error = null
             )
 
+            if (!OfflineSync.isOnlineNow()) {
+                val localId = if (OfflineSync.ready) {
+                    OfflineSync.queueCreateSplitBill(bill.userId, bill, members, items, allocations)
+                } else {
+                    bill.splitBillId
+                }
+                _uiState.value = _uiState.value.copy(isCreating = false)
+                onSuccess(localId)
+                return@launch
+            }
+
             val billData = SplitBillRepository.SplitBillData(
                 bill = bill,
                 members = members,
@@ -322,7 +577,7 @@ class SplitBillViewModel(
 
             repo.createCompleteSplitBill(billData)
                 .onSuccess { billId ->
-                    // Record YOUR share (incl. SST/service charge) as an expense
+                    OfflineSync.markReachable(true)
                     val myMemberId = members.firstOrNull { it.isMe }?.splitMemberId
                     val myShare = allocations
                         .filter { it.splitMemberId == myMemberId }
@@ -336,7 +591,6 @@ class SplitBillViewModel(
                             date = bill.billDate,
                             amount = myShare
                         ).onFailure {
-                            // The bill itself is saved; don't fail it because of the expense
                             android.util.Log.e("SplitBillVM", "Could not add expense for bill", it)
                         }
                     }
@@ -345,6 +599,13 @@ class SplitBillViewModel(
                     onSuccess(billId)
                 }
                 .onFailure { err ->
+                    if (OfflineSync.isNetworkError(err) && OfflineSync.ready) {
+                        OfflineSync.markReachable(false)
+                        val localId = OfflineSync.queueCreateSplitBill(bill.userId, bill, members, items, allocations)
+                        _uiState.value = _uiState.value.copy(isCreating = false)
+                        onSuccess(localId)
+                        return@onFailure
+                    }
                     _uiState.value = _uiState.value.copy(
                         isCreating = false,
                         error = err.message ?: "Failed to create bill"
@@ -354,8 +615,6 @@ class SplitBillViewModel(
         }
     }
 
-    // Edit (creator only). Replaces members/items/allocations and keeps the creator's own
-    // expense (the one made when the bill was created) in step with their new share.
     fun updateSplitBill(
         billId: String,
         bill: SplitBill,
@@ -368,9 +627,19 @@ class SplitBillViewModel(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isCreating = true, error = null)
 
+            if (!OfflineSync.isOnlineNow()) {
+                if (OfflineSync.ready) {
+                    OfflineSync.queueUpdateSplitBill(bill.userId, billId, bill, members, items, allocations)
+                }
+                _uiState.value = _uiState.value.copy(isCreating = false)
+                onSuccess()
+                return@launch
+            }
+
             val data = SplitBillRepository.SplitBillData(bill, members, items, allocations)
             repo.updateCompleteSplitBill(billId, data)
                 .onSuccess {
+                    OfflineSync.markReachable(true)
                     val myMemberId = members.firstOrNull { it.isMe }?.splitMemberId
                     val myShare = allocations
                         .filter { it.splitMemberId == myMemberId }
@@ -389,6 +658,13 @@ class SplitBillViewModel(
                     onSuccess()
                 }
                 .onFailure { err ->
+                    if (OfflineSync.isNetworkError(err) && OfflineSync.ready) {
+                        OfflineSync.markReachable(false)
+                        OfflineSync.queueUpdateSplitBill(bill.userId, billId, bill, members, items, allocations)
+                        _uiState.value = _uiState.value.copy(isCreating = false)
+                        onSuccess()
+                        return@onFailure
+                    }
                     _uiState.value = _uiState.value.copy(
                         isCreating = false,
                         error = err.message ?: "Failed to update bill"
@@ -398,7 +674,6 @@ class SplitBillViewModel(
         }
     }
 
-    // Delete (creator only). Expenses made from this bill are kept but un-linked first.
     fun deleteBill(
         billId: String,
         userId: String,
@@ -411,14 +686,30 @@ class SplitBillViewModel(
                 _uiState.value = _uiState.value.copy(error = "Only the creator can delete this bill")
                 return@launch
             }
+
+            if (!OfflineSync.isOnlineNow()) {
+                if (OfflineSync.ready) OfflineSync.queueDeleteSplitBill(userId, billId)
+                loadBills(userId, selectedMonth)
+                onDone()
+                return@launch
+            }
+
             expenseRepo.clearSplitBillReference(billId)
 
             repo.deleteSplitBill(billId)
                 .onSuccess {
+                    OfflineSync.markReachable(true)
                     loadBills(userId, selectedMonth)
                     onDone()
                 }
                 .onFailure { err ->
+                    if (OfflineSync.isNetworkError(err) && OfflineSync.ready) {
+                        OfflineSync.markReachable(false)
+                        OfflineSync.queueDeleteSplitBill(userId, billId)
+                        loadBills(userId, selectedMonth)
+                        onDone()
+                        return@onFailure
+                    }
                     _uiState.value = _uiState.value.copy(
                         error = err.message ?: "Failed to delete bill"
                     )
@@ -435,9 +726,11 @@ class SplitBillViewModel(
         viewModelScope.launch {
             repo.markAsPaid(splitAllocationId, System.currentTimeMillis())
                 .onSuccess {
+                    OfflineSync.markReachable(true)
                     loadBills(userId, selectedMonth)
                 }
                 .onFailure { err ->
+                    if (OfflineSync.isNetworkError(err)) OfflineSync.markReachable(false)
                     _uiState.value = _uiState.value.copy(
                         error = err.message ?: "Failed to settle"
                     )
@@ -447,11 +740,24 @@ class SplitBillViewModel(
 
     fun settleBill(billId: String, userId: String, selectedMonth: LocalDate) {
         viewModelScope.launch {
+            if (!OfflineSync.isOnlineNow()) {
+                if (OfflineSync.ready) OfflineSync.queueSettleBill(userId, billId)
+                loadBills(userId, selectedMonth)
+                return@launch
+            }
+
             repo.updateStatus(billId, "SETTLED")
                 .onSuccess {
+                    OfflineSync.markReachable(true)
                     loadBills(userId, selectedMonth)
                 }
                 .onFailure { err ->
+                    if (OfflineSync.isNetworkError(err) && OfflineSync.ready) {
+                        OfflineSync.markReachable(false)
+                        OfflineSync.queueSettleBill(userId, billId)
+                        loadBills(userId, selectedMonth)
+                        return@onFailure
+                    }
                     _uiState.value = _uiState.value.copy(
                         error = err.message ?: "Failed to settle bill"
                     )
@@ -459,9 +765,6 @@ class SplitBillViewModel(
         }
     }
 
-    // Marks ALL of one member's unpaid allocations as paid (a member has one per item).
-    // When a PARTICIPANT (not the bill's creator) marks their own share as paid, that share is
-    // also recorded as an expense in their account, under the "Bills" category.
     fun settleMember(
         billId: String,
         memberId: String,
@@ -469,8 +772,17 @@ class SplitBillViewModel(
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            if (!OfflineSync.isOnlineNow()) {
+                val actorId = currentUserId ?: _uiState.value.bills.firstOrNull { it.splitBillId == billId }?.userId
+                if (actorId != null && OfflineSync.ready) {
+                    OfflineSync.queueSettleMember(actorId, billId, memberId, now)
+                }
+                onDone()
+                return@launch
+            }
+
             try {
-                val now = System.currentTimeMillis()
                 val unpaid = repo.getAllocations(billId).getOrThrow()
                     .filter { it.splitMemberId == memberId && !it.isPaid }
                 unpaid.forEach { repo.markAsPaid(it.splitAllocationId, now).getOrThrow() }
@@ -481,8 +793,6 @@ class SplitBillViewModel(
                         ?.find { it.splitMemberId == memberId }
                     val share = unpaid.sumOf { it.shareAmount }
 
-                    // Only for the participant paying their OWN share. The creator's share was
-                    // already added as an expense when the bill was created.
                     if (bill != null && member?.userId == currentUserId &&
                         bill.userId != currentUserId && share > 0
                     ) {
@@ -497,25 +807,53 @@ class SplitBillViewModel(
                         }
                     }
                 }
+                OfflineSync.markReachable(true)
                 onDone()
             } catch (e: Exception) {
+                if (OfflineSync.isNetworkError(e)) {
+                    OfflineSync.markReachable(false)
+                    val actorId = currentUserId ?: _uiState.value.bills.firstOrNull { it.splitBillId == billId }?.userId
+                    if (actorId != null && OfflineSync.ready) {
+                        OfflineSync.queueSettleMember(actorId, billId, memberId, now)
+                        onDone()
+                        return@launch
+                    }
+                }
                 android.util.Log.e("SplitBillVM", "settleMember failed", e)
                 _uiState.value = _uiState.value.copy(error = e.message ?: "Failed to settle")
             }
         }
     }
 
-    // Marks every unpaid allocation as paid, then the bill itself as SETTLED
-    fun settleWholeBill(billId: String, onDone: () -> Unit = {}) {
+    fun settleWholeBill(billId: String, currentUserId: String? = null, onDone: () -> Unit = {}) {
         viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            if (!OfflineSync.isOnlineNow()) {
+                val actorId = currentUserId ?: _uiState.value.bills.firstOrNull { it.splitBillId == billId }?.userId
+                if (actorId != null && OfflineSync.ready) {
+                    OfflineSync.queueSettleBill(actorId, billId, now)
+                }
+                onDone()
+                return@launch
+            }
+
             try {
-                val now = System.currentTimeMillis()
-                repo.getAllocations(billId).getOrThrow()
+                val unpaid = repo.getAllocations(billId).getOrThrow()
                     .filter { !it.isPaid }
-                    .forEach { repo.markAsPaid(it.splitAllocationId, now).getOrThrow() }
+                unpaid.forEach { repo.markAsPaid(it.splitAllocationId, now).getOrThrow() }
                 repo.updateStatus(billId, "SETTLED").getOrThrow()
+                OfflineSync.markReachable(true)
                 onDone()
             } catch (e: Exception) {
+                if (OfflineSync.isNetworkError(e)) {
+                    OfflineSync.markReachable(false)
+                    val actorId = currentUserId ?: _uiState.value.bills.firstOrNull { it.splitBillId == billId }?.userId
+                    if (actorId != null && OfflineSync.ready) {
+                        OfflineSync.queueSettleBill(actorId, billId, now)
+                        onDone()
+                        return@launch
+                    }
+                }
                 android.util.Log.e("SplitBillVM", "settleWholeBill failed", e)
                 _uiState.value = _uiState.value.copy(error = e.message ?: "Failed to settle bill")
             }
@@ -544,8 +882,22 @@ class SplitBillViewModel(
         onError: (String) -> Unit = {}
     ) {
         viewModelScope.launch {
+            if (!OfflineSync.isOnlineNow()) {
+                if (OfflineSync.ready) OfflineSync.queueUpdateGroup(group.userId, group, members)
+                _uiState.value = _uiState.value.copy(
+                    groups = _uiState.value.groups.map { if (it.groupId == group.groupId) group else it },
+                    error = null
+                )
+                onSuccess()
+                return@launch
+            }
+
             repo.updateGroupWithMembers(group, members)
                 .onSuccess {
+                    OfflineSync.markReachable(true)
+                    if (OfflineSync.ready) {
+                        OfflineSync.cacheGroups(group.userId, listOf(group to members))
+                    }
                     _uiState.value = _uiState.value.copy(
                         groups = _uiState.value.groups.map { if (it.groupId == group.groupId) group else it },
                         error = null
@@ -553,6 +905,16 @@ class SplitBillViewModel(
                     onSuccess()
                 }
                 .onFailure { err ->
+                    if (OfflineSync.isNetworkError(err) && OfflineSync.ready) {
+                        OfflineSync.markReachable(false)
+                        OfflineSync.queueUpdateGroup(group.userId, group, members)
+                        _uiState.value = _uiState.value.copy(
+                            groups = _uiState.value.groups.map { if (it.groupId == group.groupId) group else it },
+                            error = null
+                        )
+                        onSuccess()
+                        return@onFailure
+                    }
                     val msg = err.message ?: "Failed to update group"
                     _uiState.value = _uiState.value.copy(error = msg)
                     onError(msg)

@@ -22,26 +22,29 @@ import kotlinx.serialization.json.put
 class SplitBillRepository(
     private val supabase: io.github.jan.supabase.SupabaseClient = MySupabaseClient.instance
 ) {
+    // Supabase generates every primary key (default gen_random_uuid()).
+    // The UUIDs created in the UI are only temporary keys and are never sent to the database.
     private val json = Json { encodeDefaults = true }
 
-    private val insertJson = Json { encodeDefaults = true; explicitNulls = false }
-
-    private inline fun <reified T> rowWithoutId(row: T, vararg idKeys: String): JsonObject {
-        val full = insertJson.encodeToJsonElement(row).jsonObject
-        return JsonObject(full.filterKeys { it !in idKeys })
-    }
-
+    // Serialize a row but drop its id column so Supabase generates it
     private inline fun <reified T> noId(value: T, idColumn: String): JsonObject =
         JsonObject(json.encodeToJsonElement(value).jsonObject.filterKeys { it != idColumn })
+
+    // ==========================================
+    // SPLIT BILL — CRUD
+    // ==========================================
     suspend fun getSplitBillsForUser(userId: String): Result<List<SplitBill>> =
         withContext(Dispatchers.IO) {
             try {
+                // Bills you created ...
                 val own = supabase.postgrest["split_bills"]
                     .select {
                         filter { eq("user_id", userId) }
                     }
                     .decodeList<SplitBill>()
 
+                // ... plus bills where you are a participant (a split_members row with your user id).
+                // If this second lookup fails, still show your own bills.
                 val shared = try {
                     val billIds = supabase.postgrest["split_members"]
                         .select { filter { eq("user_id", userId) } }
@@ -352,44 +355,6 @@ class SplitBillRepository(
             }
         }
 
-    suspend fun updateGroupWithMembers(
-        group: ParticipantGroup,
-        members: List<GroupMember>
-    ): Result<Unit> =
-        withContext(Dispatchers.IO) {
-            try {
-                val previous = supabase.postgrest["participant_group_members"]
-                    .select { filter { eq("group_id", group.groupId) } }
-                    .decodeList<GroupMember>()
-
-                supabase.postgrest["participant_group"]
-                    .update(mapOf("name" to group.name)) {
-                        filter { eq("group_id", group.groupId) }
-                    }
-
-                supabase.postgrest["participant_group_members"]
-                    .delete { filter { eq("group_id", group.groupId) } }
-
-                try {
-                    if (members.isNotEmpty()) {
-                        supabase.postgrest["participant_group_members"]
-                            .insert(members.map {
-                                rowWithoutId(it.copy(groupId = group.groupId), "group_member_id")
-                            })
-                    }
-                } catch (e: Exception) {
-                    if (previous.isNotEmpty()) {
-                        supabase.postgrest["participant_group_members"].insert(previous)
-                    }
-                    throw e
-                }
-                Result.success(Unit)
-            } catch (e: Exception) {
-                android.util.Log.e("SplitBillRepo", "updateGroupWithMembers failed", e)
-                Result.failure(e)
-            }
-        }
-
     suspend fun getGroupMembers(groupId: String): Result<List<GroupMember>> =
         withContext(Dispatchers.IO) {
             try {
@@ -455,49 +420,104 @@ class SplitBillRepository(
             }
         }
 
-    // Edit (creator only): updates the bill row, then replaces its members, items and allocations
+    // Replace everything inside an existing bill. The new rows are inserted first and the old rows
+    // removed afterwards, so a failure half way never leaves the bill empty.
     suspend fun updateCompleteSplitBill(billId: String, data: SplitBillData): Result<Unit> =
         withContext(Dispatchers.IO) {
+            val newMemberIds = mutableListOf<String>()
+            val newItemIds = mutableListOf<String>()
+            val newAllocationIds = mutableListOf<String>()
             try {
-                updateSplitBill(data.bill.copy(splitBillId = billId)).getOrThrow()
+                val oldMemberIds = getMembers(billId).getOrThrow().map { it.splitMemberId }
+                val oldItemIds = getItems(billId).getOrThrow().map { it.splitItemId }
+                val oldAllocationIds = getAllocations(billId).getOrThrow().map { it.splitAllocationId }
 
-                // remove the old rows (children first)
-                getItems(billId).getOrThrow().forEach { old ->
-                    supabase.postgrest["split_allocations"]
-                        .delete { filter { eq("split_item_id", old.splitItemId) } }
-                }
-                supabase.postgrest["split_items"]
-                    .delete { filter { eq("split_bill_id", billId) } }
-                supabase.postgrest["split_members"]
-                    .delete { filter { eq("split_bill_id", billId) } }
-
-                // temp id (from the UI) -> real id (from Supabase)
+                // 1. insert the new rows (temp id from the UI -> real id from Supabase)
                 val memberIds = mutableMapOf<String, String>()
                 data.members.forEach { m ->
-                    memberIds[m.splitMemberId] =
-                        addMember(m.copy(splitBillId = billId)).getOrThrow()
+                    val id = addMember(m.copy(splitBillId = billId)).getOrThrow()
+                    memberIds[m.splitMemberId] = id
+                    newMemberIds += id
                 }
                 val itemIds = mutableMapOf<String, String>()
                 data.items.forEach { i ->
-                    itemIds[i.splitItemId] = addItem(
-                        i.copy(
-                            splitBillId = billId,
-                            payerId = i.payerId?.let { memberIds[it] }
-                        )
+                    val id = addItem(
+                        i.copy(splitBillId = billId, payerId = i.payerId?.let { memberIds[it] })
                     ).getOrThrow()
+                    itemIds[i.splitItemId] = id
+                    newItemIds += id
                 }
                 data.allocations.forEach { a ->
-                    addAllocation(
+                    val id = addAllocation(
                         a.copy(
                             splitItemId = itemIds.getValue(a.splitItemId),
                             splitMemberId = memberIds.getValue(a.splitMemberId),
                             payerId = a.payerId?.let { memberIds[it] }
                         )
                     ).getOrThrow()
+                    newAllocationIds += id
                 }
+
+                // 2. remove the old rows
+                if (oldAllocationIds.isNotEmpty()) {
+                    supabase.postgrest["split_allocations"]
+                        .delete { filter { isIn("split_allocation_id", oldAllocationIds) } }
+                }
+                if (oldItemIds.isNotEmpty()) {
+                    supabase.postgrest["split_items"]
+                        .delete { filter { isIn("split_item_id", oldItemIds) } }
+                }
+                if (oldMemberIds.isNotEmpty()) {
+                    supabase.postgrest["split_members"]
+                        .delete { filter { isIn("split_member_id", oldMemberIds) } }
+                }
+
+                // 3. update the bill row itself
+                supabase.postgrest["split_bills"]
+                    .update(noId(data.bill, "split_bill_id")) {
+                        filter { eq("split_bill_id", billId) }
+                    }
                 Result.success(Unit)
             } catch (e: Exception) {
                 android.util.Log.e("SplitBillRepo", "updateCompleteSplitBill failed", e)
+                // undo the rows inserted in step 1
+                runCatching {
+                    if (newAllocationIds.isNotEmpty()) supabase.postgrest["split_allocations"]
+                        .delete { filter { isIn("split_allocation_id", newAllocationIds) } }
+                    if (newItemIds.isNotEmpty()) supabase.postgrest["split_items"]
+                        .delete { filter { isIn("split_item_id", newItemIds) } }
+                    if (newMemberIds.isNotEmpty()) supabase.postgrest["split_members"]
+                        .delete { filter { isIn("split_member_id", newMemberIds) } }
+                }
+                Result.failure(e)
+            }
+        }
+
+    // Rename a group and replace its people (new people inserted first, old ones removed after)
+    suspend fun updateGroupWithMembers(
+        group: ParticipantGroup,
+        members: List<GroupMember>
+    ): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            try {
+                val oldIds = getGroupMembers(group.groupId).getOrThrow().map { it.groupMemberId }
+
+                if (members.isNotEmpty()) {
+                    // NOTE: "group_member_id" must match the @SerialName of GroupMember's id column
+                    supabase.postgrest["participant_group_members"]
+                        .insert(members.map { noId(it.copy(groupId = group.groupId), "group_member_id") })
+                }
+                if (oldIds.isNotEmpty()) {
+                    supabase.postgrest["participant_group_members"]
+                        .delete { filter { isIn("group_member_id", oldIds) } }
+                }
+                supabase.postgrest["participant_group"]
+                    .update(buildJsonObject { put("name", group.name) }) {
+                        filter { eq("group_id", group.groupId) }
+                    }
+                Result.success(Unit)
+            } catch (e: Exception) {
+                android.util.Log.e("SplitBillRepo", "updateGroupWithMembers failed", e)
                 Result.failure(e)
             }
         }
