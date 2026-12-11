@@ -93,10 +93,22 @@ private suspend fun ExpenseViewModel.addExpenseAndWait(expense: Expense): Pair<B
 // A date that is after today (the device's date) is in the future
 private fun isFutureDate(date: LocalDate?): Boolean = date != null && date.isAfter(LocalDate.now())
 
+// Supabase stores amounts as numeric(12, 2): at most 10 digits before the
+// decimal point and 2 digits after it (12 digits of precision in total).
+private fun amountLimitError(value: String): String? {
+    val parts = value.split('.')
+    val integerDigits = parts.firstOrNull()?.trimStart('0')?.length ?: 0
+    val decimalDigits = parts.getOrNull(1)?.length ?: 0
+    return if (integerDigits > 10 || decimalDigits > 2) {
+        "Amount cannot exceed 12 digits (maximum 10 before the decimal)"
+    } else null
+}
+
 // A draft can be saved when its amount, date, category and description are all valid
 private fun draftIsValid(d: ReceiptDraft): Boolean {
     val date = runCatching { LocalDate.parse(d.date) }.getOrNull()
-    return d.amount.toDoubleOrNull()?.let { it > 0.0 } == true &&
+    return amountLimitError(d.amount) == null &&
+            d.amount.toDoubleOrNull()?.let { it > 0.0 } == true &&
             date != null && !isFutureDate(date) &&
             d.categoryId != null &&
             d.description.length <= 30
@@ -139,6 +151,7 @@ fun AddTransactionScreen(
     var description by remember { mutableStateOf("") }
     var mainDescriptionError by remember { mutableStateOf(false) }
     var amountError by remember { mutableStateOf<String?>(null) }
+    var amountTooLong by remember { mutableStateOf(false) }
     var categoryError by remember { mutableStateOf<String?>(null) }
     var showDraftErrors by remember { mutableStateOf(false) }
     var displayDate by remember {
@@ -175,6 +188,8 @@ fun AddTransactionScreen(
         val v = amount.toDoubleOrNull()
         amountError = when {
             amount.isBlank() -> "Enter an amount"
+            amountTooLong || amountLimitError(amount) != null ->
+                "Amount cannot exceed 12 digits (maximum 10 before the decimal)"
             v == null -> "Enter a valid amount"
             v <= 0.0 -> "Amount must be greater than 0"
             else -> null
@@ -367,11 +382,13 @@ fun AddTransactionScreen(
                             value = amount,
                             onValueChange = {
                                 when {
-                                    // at most 12 digits in total
-                                    it.matches(Regex("^\\d*\\.?\\d*$")) && it.count { c -> c.isDigit() } > 12 ->
-                                        amountError = "Amount cannot exceed 12 digits"
+                                    it.matches(Regex("^\\d*\\.?\\d*$")) && amountLimitError(it) != null -> {
+                                        amountTooLong = true
+                                        amountError = "Amount cannot exceed 12 digits (maximum 10 before the decimal)"
+                                    }
                                     it.matches(Regex("^\\d*\\.?\\d{0,2}$")) -> {
                                         amount = it
+                                        amountTooLong = false
                                         amountError = null
                                     }
                                     it.matches(Regex("^\\d*\\.?\\d*$")) -> amountError = "Maximum 2 decimal places"
@@ -1246,7 +1263,9 @@ private fun ReceiptDraftCard(
     val categoryName = categories.find { it.categoryId == draft.categoryId }?.name
     val parsedDate = runCatching { LocalDate.parse(draft.date) }.getOrNull()
     val descTooLong = draft.description.length > 30
-    val amountErrorText = if (amountTooLong) "Max 12 digits"
+    val amountErrorText = if (amountTooLong || amountLimitError(draft.amount) != null) {
+        "Amount cannot exceed 12 digits (maximum 10 before the decimal)"
+    }
     else if (showErrors && draft.amount.toDoubleOrNull()?.let { it > 0.0 } != true) {
         if (draft.amount.isBlank()) "Enter an amount" else "Must be above 0"
     } else null
@@ -1310,8 +1329,8 @@ private fun ReceiptDraftCard(
                 OutlinedTextField(
                     value = draft.amount,
                     onValueChange = {
-                        if (it.matches(Regex("^\\d*\\.?\\d*$")) && it.count { c -> c.isDigit() } > 12) {
-                            amountTooLong = true      // at most 12 digits in total
+                        if (it.matches(Regex("^\\d*\\.?\\d*$")) && amountLimitError(it) != null) {
+                            amountTooLong = true
                         } else if (it.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
                             amountTooLong = false
                             onChange(draft.copy(amount = it))
