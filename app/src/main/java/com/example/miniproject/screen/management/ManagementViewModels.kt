@@ -731,4 +731,25 @@ class SavingsViewModel : ViewModel() {
                     ?: "Contribution saved."
             }
         }
+
+    suspend fun deleteGroupChallenge(id: String): Result<String> =
+        lock.withLock {
+            runCatching {
+                val uid = userId()
+                if (id.startsWith("local-")) {
+                    OfflineSync.removeLocalSavingGroup(uid, id)
+                    groupChallenges = groupChallenges.filterNot { it.id == id }
+                    return@runCatching "Group challenge removed from your phone."
+                }
+                require(!offlineNow()) {
+                    "No internet. This group can only be removed when you are online."
+                }
+                require(groupChallenges.any { it.id == id && it.ownerId == uid }) {
+                    "Only the group owner can remove this challenge."
+                }
+                groupRepository.deleteGroup(id, uid).getOrThrow()
+                groupChallenges = groupChallenges.filterNot { it.id == id }
+                "Group challenge removed."
+            }
+        }
 }

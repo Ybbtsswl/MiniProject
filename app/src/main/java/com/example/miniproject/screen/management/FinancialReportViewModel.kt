@@ -40,6 +40,7 @@ class FinancialReportViewModel : ViewModel() {
     var reportStartDate by mutableStateOf(initialMonth.atDay(1).toString())
     var reportEndDate by mutableStateOf(initialMonth.atEndOfMonth().toString())
     var customRangeApplied by mutableStateOf(false)
+    private var periodAnchorDate: LocalDate = initialMonth.atDay(1)
     var generatedReport by mutableStateOf<FinancialReport?>(null)
     private var incomes by mutableStateOf<List<com.example.miniproject.data.Income>>(emptyList())
     private var expenses by mutableStateOf<List<com.example.miniproject.data.Expense>>(emptyList())
@@ -72,6 +73,7 @@ class FinancialReportViewModel : ViewModel() {
     fun updateMonthSelection(value: String) {
         selectedMonth = value
         val month = YearMonth.parse(value)
+        periodAnchorDate = month.atDay(1)
         reportStartDate = month.atDay(1).toString()
         reportEndDate = month.atEndOfMonth().toString()
         customRangeApplied = false
@@ -87,6 +89,7 @@ class FinancialReportViewModel : ViewModel() {
     fun selectPeriod(value: AnalyticsPeriod) {
         analyticsPeriod = value
         val today = LocalDate.now()
+        periodAnchorDate = today
         val start =
             when (value) {
                 AnalyticsPeriod.DAILY -> today
@@ -104,6 +107,24 @@ class FinancialReportViewModel : ViewModel() {
         reportStartDate = start.toString()
         reportEndDate = end.toString()
         customRangeApplied = false
+    }
+
+    fun selectedPeriodRange(): Pair<LocalDate, LocalDate> {
+        return when (analyticsPeriod) {
+            AnalyticsPeriod.DAILY -> periodAnchorDate to periodAnchorDate
+            AnalyticsPeriod.WEEKLY -> {
+                val start = periodAnchorDate.minusDays((periodAnchorDate.dayOfWeek.value - 1).toLong())
+                start to start.plusDays(6)
+            }
+            AnalyticsPeriod.MONTHLY -> {
+                val month = YearMonth.from(periodAnchorDate)
+                month.atDay(1) to month.atEndOfMonth()
+            }
+            AnalyticsPeriod.YEARLY -> {
+                val year = periodAnchorDate.year
+                LocalDate.of(year, 1, 1) to LocalDate.of(year, 12, 31)
+            }
+        }
     }
 
     fun getAnalyticsDataset(budgets: List<Budget>): AnalyticsDataset {

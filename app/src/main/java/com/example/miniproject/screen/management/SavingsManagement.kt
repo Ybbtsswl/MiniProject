@@ -176,6 +176,7 @@ fun SavingsManagementScreen(
     var inviteChallengeId by remember { mutableStateOf<String?>(null) }
     var groupContribChallengeId by remember { mutableStateOf<String?>(null) }
     var groupInviteError by remember { mutableStateOf<String?>(null) }
+    var deletingChallenge by remember { mutableStateOf<GroupChallenge?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -381,6 +382,7 @@ fun SavingsManagementScreen(
                         }
                     },
                     onContribute = { groupContribChallengeId = selectedCh.id },
+                    onRemove = { deletingChallenge = selectedCh },
                 )
             } else {
                 LazyColumn(
@@ -730,6 +732,25 @@ fun SavingsManagementScreen(
             )
         }
     }
+
+    deletingChallenge?.let { challenge ->
+        ConfirmDeleteDialog(
+            title = "Remove Group Challenge",
+            message = "Are you sure you want to remove \"${challenge.name}\" and its contribution history?",
+            onDismiss = { deletingChallenge = null },
+            onConfirm = {
+                scope.launch {
+                    vm.deleteGroupChallenge(challenge.id)
+                        .onSuccess {
+                            deletingChallenge = null
+                            vm.selectedChallengeId = null
+                            showMessage(it)
+                        }
+                        .onFailure { showMessage(it.message ?: "Unable to remove group challenge.") }
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -907,6 +928,7 @@ fun GroupChallengeDetailContent(
     onBack: () -> Unit,
     onInvite: () -> Unit,
     onContribute: () -> Unit,
+    onRemove: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1074,6 +1096,20 @@ fun GroupChallengeDetailContent(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text("Contribute", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = onRemove,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MoneeColors.DangerRed),
+                ) {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Remove", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

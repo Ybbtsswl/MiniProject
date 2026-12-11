@@ -200,7 +200,11 @@ fun AnalyticsReportsScreen(
                                                 if (active) MoneeColors.CardWhite
                                                 else Color.Transparent
                                             )
-                                            .clickable { vm.selectPeriod(p) }
+                                            .clickable {
+                                                vm.selectPeriod(p)
+                                                startDateError = null
+                                                endDateError = null
+                                            }
                                             .padding(vertical = 7.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -246,10 +250,15 @@ fun AnalyticsReportsScreen(
                             onClick = {
                                 val start = runCatching { LocalDate.parse(vm.reportStartDate) }.getOrNull()
                                 val end = runCatching { LocalDate.parse(vm.reportEndDate) }.getOrNull()
+                                val (periodStart, periodEnd) = vm.selectedPeriodRange()
                                 startDateError = if (start == null) "Enter a valid start date." else null
                                 endDateError = when {
                                     end == null -> "Enter a valid end date."
                                     start != null && end.isBefore(start) -> "End date must be on or after the start date."
+                                    start != null &&
+                                        (start.isBefore(periodStart) || start.isAfter(periodEnd) ||
+                                            end.isBefore(periodStart) || end.isAfter(periodEnd)) ->
+                                        "Dates must be within the selected ${vm.analyticsPeriod.label.lowercase()} range: $periodStart to $periodEnd."
                                     else -> null
                                 }
                                 if (startDateError == null && endDateError == null) {
