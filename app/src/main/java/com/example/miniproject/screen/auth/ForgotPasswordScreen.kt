@@ -148,8 +148,14 @@ fun ForgotPasswordScreen(
             1 -> {
                 OutlinedTextField(
                     value = otp,
-                    onValueChange = { if (it.length <= 8) { otp = it.filter(Char::isDigit); message = "" } },
-                    label = { Text("8-digit OTP") },
+                    onValueChange = {
+                        val digits = it.filter(Char::isDigit)
+                        if (digits.length <= 6) {
+                            otp = digits
+                            message = ""
+                        }
+                    },
+                    label = { Text("6-digit OTP") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
@@ -192,7 +198,7 @@ fun ForgotPasswordScreen(
         Button(
             enabled = !isLoading && when (step) {
                 0 -> EmailPattern.matches(email.trim())
-                1 -> otp.length == 8 && secondsRemaining > 0
+                1 -> otp.length == 6 && secondsRemaining > 0
                 else -> newPassword.isNotBlank() && confirmPassword.isNotBlank()
             },
             onClick = {

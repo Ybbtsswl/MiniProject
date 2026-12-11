@@ -120,8 +120,14 @@ fun RegistrationOtpScreen(
 
         OutlinedTextField(
             value = otp,
-            onValueChange = { if (it.length <= 8) { otp = it.filter(Char::isDigit); message = "" } },
-            label = { Text("OTP code") },
+            onValueChange = {
+                val digits = it.filter(Char::isDigit)
+                if (digits.length <= 6) {
+                    otp = digits
+                    message = ""
+                }
+            },
+            label = { Text("6-digit OTP") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth()
@@ -149,7 +155,7 @@ fun RegistrationOtpScreen(
 
         Spacer(Modifier.height(20.dp))
         Button(
-            enabled = otp.length == 8 && secondsRemaining > 0 && !isLoading,
+            enabled = otp.length == 6 && secondsRemaining > 0 && !isLoading,
             onClick = {
                 isLoading = true
                 scope.launch {
