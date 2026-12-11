@@ -117,6 +117,7 @@ enum class ManageStart { ADD_PEOPLE, EDIT_GROUP, CREATE_GROUP }
 private enum class ManagePage { ADD_PEOPLE, EDIT_GROUP, NEW_GROUP }
 
 private val DECIMAL_REGEX = Regex("^\\d*\\.?\\d*$")
+private const val MAX_AMOUNT_DIGITS = 12   // an amount can have at most 12 digits in total
 
 // One key per real person, so the same friend isn't listed twice when he is in several groups
 private fun personKey(p: TempParticipant): String =
@@ -1377,6 +1378,7 @@ fun ExpenseItemCard(
         mutableStateOf(if (itemState.item.amount == 0.0) "" else itemState.item.amount.toString())
     }
     var quantityText by remember(itemId) { mutableStateOf(itemState.item.quantity.toString()) }
+    var amountTooLong by remember(itemId) { mutableStateOf(false) }
 
     val assignees = itemState.assignedMemberIds
     val itemTotal = itemState.item.amount * itemState.item.quantity
@@ -1425,12 +1427,21 @@ fun ExpenseItemCard(
                     value = amountText,
                     onValueChange = { text ->
                         if (text.matches(DECIMAL_REGEX)) {
-                            amountText = text
-                            onUpdate(itemState.copy(item = itemState.item.copy(amount = text.toDoubleOrNull() ?: 0.0)))
+                            if (text.count { it.isDigit() } > MAX_AMOUNT_DIGITS) {
+                                amountTooLong = true          // at most 12 digits in total
+                            } else {
+                                amountTooLong = false
+                                amountText = text
+                                onUpdate(itemState.copy(item = itemState.item.copy(amount = text.toDoubleOrNull() ?: 0.0)))
+                            }
                         }
                     },
                     label = { Text("Unit price") },
                     prefix = { Text("RM ") },
+                    isError = amountTooLong,
+                    supportingText = if (amountTooLong) {
+                        { Text("Max 12 digits") }
+                    } else null,
                     modifier = Modifier.weight(2f),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1587,7 +1598,7 @@ fun ExpenseItemCard(
                             OutlinedTextField(
                                 value = textValue,
                                 onValueChange = { newText ->
-                                    if (newText.matches(DECIMAL_REGEX)) {
+                                    if (newText.matches(DECIMAL_REGEX) && newText.count { it.isDigit() } <= MAX_AMOUNT_DIGITS) {
                                         textValue = newText
                                         val newAmt = newText.toDoubleOrNull() ?: 0.0
                                         onUpdate(

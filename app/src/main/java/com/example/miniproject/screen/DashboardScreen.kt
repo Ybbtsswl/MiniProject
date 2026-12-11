@@ -14,7 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.material3.*
-import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -29,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
@@ -37,8 +37,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.res.painterResource
-import com.example.miniproject.R
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
@@ -48,11 +46,6 @@ import com.example.miniproject.data.Income
 import com.example.miniproject.repository.ExpenseRepository
 import com.example.miniproject.repository.IncomeRepository
 import com.example.miniproject.repository.ProfileRepository
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import com.example.miniproject.notification.SavingsInvitationNotifier
-import kotlinx.coroutines.delay
 import com.example.miniproject.ui.theme.MoneeAmber
 import com.example.miniproject.ui.theme.MoneeBorder
 import com.example.miniproject.ui.theme.MoneeCream
@@ -63,6 +56,7 @@ import com.example.miniproject.ui.theme.MoneeRed
 import com.example.miniproject.ui.theme.MoneeYellow
 import com.example.miniproject.ui.theme.MoneeYellowSoft
 import com.example.miniproject.ui.theme.MoneeSurface
+import com.example.miniproject.ui.theme.MoneeThemeState
 import com.example.miniproject.ui.theme.moneeBackground
 import com.example.miniproject.ui.theme.moneeHero
 import kotlinx.coroutines.async
@@ -178,7 +172,6 @@ fun DashboardScreen(
             ) {
                 when (selectedTab) {
                     0 -> DashboardContent(
-                        userId = userId,
                         userName = userName,
                         expenses = expenses,
                         incomes = incomes,
@@ -211,7 +204,6 @@ fun DashboardScreen(
 
 @Composable
 private fun DashboardContent(
-    userId: String?,
     userName: String?,
     expenses: List<Expense>,
     incomes: List<Income>,
@@ -247,9 +239,6 @@ private fun DashboardContent(
             .padding(horizontal = 20.dp, vertical = 18.dp)
     ) {
         DashboardHeader(userName = userName)
-        if (userId != null) {
-            SavingsInvitationPhoneAlerts(userId = userId)
-        }
         Spacer(modifier = Modifier.height(22.dp))
         BalanceCard(balance = balance, change = balanceChange)
         Spacer(modifier = Modifier.height(18.dp))
@@ -268,27 +257,6 @@ private fun DashboardContent(
 
         TransactionList(transactions = transactions, onSeeAll = onSeeAllTransactions)
         Spacer(modifier = Modifier.height(12.dp))
-    }
-}
-
-@Composable
-private fun SavingsInvitationPhoneAlerts(userId: String) {
-    val context = LocalContext.current.applicationContext
-    val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(userId, lifecycleOwner) {
-        SavingsInvitationNotifier.schedule(context, userId)
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                try {
-                    SavingsInvitationNotifier.check(context, userId)
-                } catch (error: kotlinx.coroutines.CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    // Background work and the next foreground check retry transient failures.
-                }
-                delay(10_000)
-            }
-        }
     }
 }
 
@@ -337,7 +305,17 @@ private fun BalanceCard(balance: Double, change: Double?) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .moneeHero(RoundedCornerShape(22.dp))
+            .then(
+                if (MoneeThemeState.isDark) {
+                    // dark mode: calm charcoal card with a thin border instead of the yellow gradient
+                    Modifier
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF2B2A25), Color(0xFF1F1E1A))))
+                        .border(1.dp, MoneeBorder, RoundedCornerShape(22.dp))
+                } else {
+                    Modifier.moneeHero(RoundedCornerShape(22.dp))
+                }
+            )
             .padding(horizontal = 18.dp, vertical = 18.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -355,7 +333,10 @@ private fun BalanceCard(balance: Double, change: Double?) {
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color.White.copy(alpha = 0.75f))
+                .background(
+                    if (MoneeThemeState.isDark) Color.White.copy(alpha = 0.08f)   // light text stays readable
+                    else Color.White.copy(alpha = 0.75f)
+                )
                 .padding(horizontal = 11.dp, vertical = 7.dp)
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -689,15 +670,7 @@ private fun QuickActionGrid(
         item { QuickAction("📈", "Analytics", Color(0xFFF7B3AC), onClick = onReports) }
         item { QuickAction("📋", "Split Bill", Color(0xFFE8CC78), onClick = onSplitBill) }
         item { QuickAction("🐷", "Savings", Color(0xFFFFE9A6), onClick = onSavings) }
-        item {
-            QuickAction(
-                icon = "",
-                label = "Budget",
-                iconBackground = Color(0xFFFFE9A6),
-                iconRes = R.drawable.wallet_icon,
-                onClick = onBudget,
-            )
-        }
+        item { QuickAction("⊘", "Budget", Color(0xFFE6E6E6), onClick = onBudget) }
     }
     QuickActionScrollBar(state = quickActionsState)
 }
@@ -786,20 +759,12 @@ private fun QuickAction(
     label: String,
     iconBackground: Color,
     modifier: Modifier = Modifier,
-    iconRes: Int? = null,
     onClick: () -> Unit
 ) {
-    val haptic = LocalHapticFeedback.current
     Column(
         modifier = modifier
             .width(70.dp)
-            .clickable(
-                role = Role.Button,
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                    onClick()
-                },
-            ),
+            .clickable(role = Role.Button, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
@@ -809,20 +774,12 @@ private fun QuickAction(
                 .background(iconBackground),
             contentAlignment = Alignment.Center
         ) {
-            if (iconRes != null) {
-                Image(
-                    painter = painterResource(iconRes),
-                    contentDescription = "$label icon",
-                    modifier = Modifier.size(34.dp),
-                )
-            } else {
-                Text(
-                    icon,
-                    color = MoneeAmber,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            Text(
+                icon,
+                color = MoneeAmber,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
         Spacer(Modifier.height(6.dp))
         Text(
