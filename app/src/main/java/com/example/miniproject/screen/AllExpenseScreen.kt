@@ -350,9 +350,11 @@ private fun PeriodDatePicker(
     // Expenses can't be in the future, so neither can the period
     val today = LocalDate.now()
     val startDate = initial?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        ?.takeIf { !it.isAfter(today) } ?: today
+        ?.takeIf { !it.isAfter(today) && it.year >= 2000 } ?: today
     val state = rememberDatePickerState(
         initialSelectedDateMillis = startDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        // small fixed year range keeps the calendar stable after using the pen (keyboard) mode
+        yearRange = 2000..today.year,
         selectableDates = object : SelectableDates {
             override fun isSelectableDate(utcTimeMillis: Long): Boolean {
                 val day = Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate()

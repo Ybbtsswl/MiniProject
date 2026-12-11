@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.miniproject.data.Expense
@@ -71,16 +72,6 @@ private data class ReceiptDraft(
     val manual: Boolean = false                      // added with "Add another expense"
 )
 
-private data class IncomeDraft(
-    val id: String = UUID.randomUUID().toString(),
-    val description: String = "",
-    val amount: String = "",
-    val date: String = LocalDate.now().toString(),
-    val categoryId: String? = null,
-    val repeatIncome: Boolean = false,
-    val recurringFrequency: String = "Monthly"
-)
-
 // addExpense reports back through a callback; this lets us save several one after another
 private suspend fun ExpenseViewModel.addExpenseAndWait(expense: Expense): Pair<Boolean, String> =
     suspendCancellableCoroutine { cont ->
@@ -91,6 +82,15 @@ private suspend fun ExpenseViewModel.addExpenseAndWait(expense: Expense): Pair<B
 
 // A date that is after today (the device's date) is in the future
 private fun isFutureDate(date: LocalDate?): Boolean = date != null && date.isAfter(LocalDate.now())
+
+// A draft can be saved when its amount, date, category and description are all valid
+private fun draftIsValid(d: ReceiptDraft): Boolean {
+    val date = runCatching { LocalDate.parse(d.date) }.getOrNull()
+    return d.amount.toDoubleOrNull()?.let { it > 0.0 } == true &&
+            date != null && !isFutureDate(date) &&
+            d.categoryId != null &&
+            d.description.length <= 30
+}
 
 private fun draftFromReceipt(r: ReceiptData): ReceiptDraft {
     val total = r.total
@@ -128,6 +128,9 @@ fun AddTransactionScreen(
     var incomeCategoryError by remember { mutableStateOf<String?>(null) }
     var description by remember { mutableStateOf("") }
     var mainDescriptionError by remember { mutableStateOf(false) }
+    var amountError by remember { mutableStateOf<String?>(null) }
+    var categoryError by remember { mutableStateOf<String?>(null) }
+    var showDraftErrors by remember { mutableStateOf(false) }
     var displayDate by remember {
         mutableStateOf(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy")))
     }
@@ -138,13 +141,11 @@ fun AddTransactionScreen(
     var scanNotes by remember { mutableStateOf<List<String>>(emptyList()) }
     var scanError by remember { mutableStateOf<String?>(null) }
     var drafts by remember { mutableStateOf<List<ReceiptDraft>>(emptyList()) }
-    var incomeDrafts by remember { mutableStateOf<List<IncomeDraft>>(emptyList()) }
     var isSavingAll by remember { mutableStateOf(false) }
     var showAddCategory by remember { mutableStateOf(false) }
     var isSavingCategory by remember { mutableStateOf(false) }
     var categorySaveError by remember { mutableStateOf<String?>(null) }
     var showAddIncomeCategory by remember { mutableStateOf(false) }
-    var incomeCategoryTargetDraftId by remember { mutableStateOf<String?>(null) }
     var isSavingIncomeCategory by remember { mutableStateOf(false) }
     var incomeCategorySaveError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -155,6 +156,27 @@ fun AddTransactionScreen(
     fun formDate(): LocalDate? = runCatching {
         LocalDate.parse(displayDate, DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
     }.getOrNull()
+
+    // A description longer than 30 can come from a scanned receipt's name
+    val descTooLong = description.length > 30
+
+    // Checks every field of the form and shows an error under each one that is wrong
+    fun validateForm(): Boolean {
+        val v = amount.toDoubleOrNull()
+        amountError = when {
+            amount.isBlank() -> "Enter an amount"
+            v == null -> "Enter a valid amount"
+            v <= 0.0 -> "Amount must be greater than 0"
+            else -> null
+        }
+        categoryError = if (
+            (isExpense && selectedCategoryId == null) ||
+            (!isExpense && selectedIncomeCategoryId == null)
+        ) "Please select a category" else null
+        mainDescriptionError = descTooLong
+        val dateBad = isExpense && isFutureDate(formDate())
+        return amountError == null && categoryError == null && !descTooLong && !dateBad
+    }
 
     // Load categories from ViewModel
     val categories by viewModel.categories.collectAsStateWithLifecycle()
@@ -211,6 +233,7 @@ fun AddTransactionScreen(
             applyReceipt(list.first())
         } else {
             scanError = null
+            showDraftErrors = false
             drafts = drafts + list.map { draftFromReceipt(it) }
             scanNotes = listOf("Pick a category for each receipt below and check the amounts, then save.")
             Toast.makeText(context, "${list.size} receipt(s) added", Toast.LENGTH_SHORT).show()
@@ -273,6 +296,7 @@ fun AddTransactionScreen(
                                     isExpense = label == "Expense"
                                     selectedCategoryId = null
                                     selectedIncomeCategoryId = null
+                                    categoryError = null
                                     // an income may be dated ahead, an expense may not
                                     if (isExpense && isFutureDate(formDate())) {
                                         displayDate = LocalDate.now()
@@ -324,8 +348,16 @@ fun AddTransactionScreen(
                         TextField(
                             value = amount,
                             onValueChange = {
-                                if (it.matches(Regex("^\\d*\\.?\\d{0,2}$"))) amount = it
+                                when {
+                                    it.matches(Regex("^\\d*\\.?\\d{0,2}$")) -> {
+                                        amount = it
+                                        amountError = null
+                                    }
+                                    it.matches(Regex("^\\d*\\.?\\d*$")) -> amountError = "Maximum 2 decimal places"
+                                    else -> amountError = "Enter numbers only"
+                                }
                             },
+                            isError = amountError != null,
                             placeholder = { Text("0.00", fontSize = 28.sp) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -336,15 +368,22 @@ fun AddTransactionScreen(
                             colors = TextFieldDefaults.colors(
                                 focusedContainerColor = Color.Transparent,
                                 unfocusedContainerColor = Color.Transparent,
+                                errorContainerColor = Color.White,   // white only while there is an error
                                 focusedIndicatorColor = Color.Transparent,
                                 unfocusedIndicatorColor = Color.Transparent,
+                                errorIndicatorColor = Color.Transparent,
                                 cursorColor = MoneeAmber,
+                                errorCursorColor = MoneeAmber,
                                 focusedTextColor = MoneeInk,
                                 unfocusedTextColor = MoneeInk,
+                                errorTextColor = MoneeInk,
                                 focusedPlaceholderColor = MoneeMuted.copy(alpha = 0.5f),
-                                unfocusedPlaceholderColor = MoneeMuted.copy(alpha = 0.5f)
+                                unfocusedPlaceholderColor = MoneeMuted.copy(alpha = 0.5f),
+                                errorPlaceholderColor = MoneeMuted.copy(alpha = 0.5f)
                             ),
-                            modifier = Modifier.widthIn(min = 120.dp)
+                            modifier = Modifier
+                                .widthIn(min = 120.dp)
+                                .clip(RoundedCornerShape(12.dp))
                         )
                     }
                     Text(
@@ -354,6 +393,15 @@ fun AddTransactionScreen(
                         modifier = Modifier.padding(top = 4.dp)
                     )
                 }
+            }
+
+            amountError?.let {
+                Text(
+                    text = it,
+                    color = scheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(start = 4.dp, top = 6.dp)
+                )
             }
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -391,7 +439,10 @@ fun AddTransactionScreen(
                     categories = categories,
                     selectedCategoryId = selectedCategoryId,
                     isLoading = isLoadingCategories,
-                    onSelect = { selectedCategoryId = it.categoryId },
+                    onSelect = {
+                        selectedCategoryId = it.categoryId
+                        categoryError = null
+                    },
                     onAddCategory = {
                         categorySaveError = null
                         showAddCategory = true
@@ -410,7 +461,6 @@ fun AddTransactionScreen(
                                 color = MoneeMuted
                             )
                             AddIncomeCategoryChip(onClick = {
-                                incomeCategoryTargetDraftId = null
                                 incomeCategorySaveError = null
                                 showAddIncomeCategory = true
                             })
@@ -424,12 +474,12 @@ fun AddTransactionScreen(
                                 selected = selectedIncomeCategoryId == category.incomeCategoryId,
                                 onClick = {
                                     selectedIncomeCategoryId = category.incomeCategoryId
+                                    categoryError = null
                                 }
                             )
                         }
                         item {
                             AddIncomeCategoryChip(onClick = {
-                                incomeCategoryTargetDraftId = null
                                 incomeCategorySaveError = null
                                 showAddIncomeCategory = true
                             })
@@ -438,16 +488,24 @@ fun AddTransactionScreen(
                 }
             }
 
+            categoryError?.let {
+                Text(
+                    text = it,
+                    color = scheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(start = 4.dp, top = 6.dp)
+                )
+            }
+
             Spacer(modifier = Modifier.height(24.dp))
 
             OutlinedTextField(
                 value = description,
                 onValueChange = {
-                    if (it.length <= 30) {
+                    // typing is blocked past 30; deleting is always allowed
+                    if (it.length <= 30 || it.length < description.length) {
                         description = it
-                        // Keep the limit error visible after the rejected 31st character.
-                        // Clear it when the user deletes characters below the limit.
-                        if (it.length < 30) mainDescriptionError = false
+                        mainDescriptionError = false
                     } else {
                         mainDescriptionError = true
                     }
@@ -455,9 +513,9 @@ fun AddTransactionScreen(
                 label = { Text("Description") },
                 placeholder = { Text("What was this for?", color = MoneeMuted.copy(alpha = 0.5f)) },
                 singleLine = true,
-                isError = mainDescriptionError,
+                isError = mainDescriptionError || descTooLong,
                 supportingText = {
-                    if (mainDescriptionError) {
+                    if (mainDescriptionError || descTooLong) {
                         Text("Description cannot exceed 30 characters", color = MaterialTheme.colorScheme.error)
                     } else {
                         Text("${description.length}/30")
@@ -510,7 +568,7 @@ fun AddTransactionScreen(
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = "Automatically add this income based on your chosen frequency",
+                            text = "Automatically log this amount monthly",
                             style = MaterialTheme.typography.bodySmall,
                             color = MoneeMuted,
                             fontSize = 11.sp
@@ -531,7 +589,7 @@ fun AddTransactionScreen(
                 }
                 if (repeatIncome) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("Frequency", fontSize = 12.sp, color = MoneeMuted)
+                    Text("Payment schedule", fontSize = 12.sp, color = MoneeMuted)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Monthly", "Weekly").forEach { frequency ->
                             MoneeChip(
@@ -601,6 +659,7 @@ fun AddTransactionScreen(
                             draft = draft,
                             categories = categories,
                             enabled = !isSavingAll,
+                            showErrors = showDraftErrors,
                             onChange = { updated ->
                                 drafts = drafts.map { if (it.id == updated.id) updated else it }
                             },
@@ -615,6 +674,7 @@ fun AddTransactionScreen(
                 Spacer(modifier = Modifier.height(if (drafts.isEmpty()) 16.dp else 0.dp))
                 OutlinedButton(
                     onClick = {
+                        showDraftErrors = false
                         drafts = drafts + ReceiptDraft(manual = true)
                         error = null
                     },
@@ -625,64 +685,6 @@ fun AddTransactionScreen(
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MoneeInk)
                 ) {
                     Text("+ Add another expense", fontWeight = FontWeight.SemiBold)
-                }
-            }
-
-            if (!isExpense) {
-                if (incomeDrafts.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "More income (${incomeDrafts.size})",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        TextButton(onClick = { incomeDrafts = emptyList() }, enabled = !isSavingAll) {
-                            Text("Clear all", color = MoneeAmber)
-                        }
-                    }
-                    incomeDrafts.forEach { draft ->
-                        key(draft.id) {
-                            IncomeDraftCard(
-                                draft = draft,
-                                categories = incomeCategories,
-                                enabled = !isSavingAll,
-                                onChange = { updated ->
-                                    incomeDrafts = incomeDrafts.map {
-                                        if (it.id == updated.id) updated else it
-                                    }
-                                },
-                                onRemove = {
-                                    incomeDrafts = incomeDrafts.filterNot { it.id == draft.id }
-                                },
-                                onAddCategory = {
-                                    incomeCategoryTargetDraftId = draft.id
-                                    incomeCategorySaveError = null
-                                    showAddIncomeCategory = true
-                                }
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(if (incomeDrafts.isEmpty()) 16.dp else 0.dp))
-                OutlinedButton(
-                    onClick = {
-                        incomeDrafts = incomeDrafts + IncomeDraft()
-                        error = null
-                    },
-                    enabled = !isSavingAll,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = RoundedCornerShape(50.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MoneeBorder),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MoneeInk)
-                ) {
-                    Text("+ Add another income", fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -702,25 +704,13 @@ fun AddTransactionScreen(
                     // Expense mode with scanned receipts: save the form (if it is filled in) and every receipt
                     if (isExpense && drafts.isNotEmpty()) {
                         val includeForm = amount.isNotBlank()
+                        showDraftErrors = true
+                        val formOk = if (includeForm) validateForm() else true
+                        val draftsOk = drafts.all { draftIsValid(it) }
                         val problem = when {
                             userId == null -> "User not logged in"
-                            includeForm && (value == null || value <= 0.0) -> "Enter a valid amount"
-                            includeForm && selectedCategoryId == null -> "Pick a category"
-                            includeForm && isFutureDate(formDate()) -> "An expense can't be dated in the future"
-                            else -> drafts.firstNotNullOfOrNull { d ->
-                                val label = d.description.ifBlank { if (d.manual) "an expense" else "a receipt" }
-                                val parsedDate = runCatching { LocalDate.parse(d.date) }.getOrNull()
-                                when {
-                                    d.amount.toDoubleOrNull()?.let { it > 0.0 } != true ->
-                                        "Enter a valid amount for $label"
-                                    parsedDate == null ->
-                                        "Use the date format yyyy-MM-dd for $label"
-                                    isFutureDate(parsedDate) ->
-                                        "The date for $label can't be in the future"
-                                    d.categoryId == null -> "Pick a category for $label"
-                                    else -> null
-                                }
-                            }
+                            !formOk || !draftsOk -> "Please fix the errors above"
+                            else -> null
                         }
                         if (problem != null) {
                             error = problem
@@ -788,135 +778,12 @@ fun AddTransactionScreen(
                         }
                         return@MoneeGradientButton
                     }
-
-                    if (!isExpense && incomeDrafts.isNotEmpty()) {
-                        val includeForm = amount.isNotBlank()
-                        val problem = when {
-                            userId == null -> "User not logged in"
-                            includeForm && (value == null || value <= 0.0) -> "Enter a valid amount"
-                            includeForm && selectedIncomeCategoryId == null -> "Pick a category"
-                            else -> incomeDrafts.firstNotNullOfOrNull { draft ->
-                                val label = draft.description.ifBlank { "an income" }
-                                val parsedDate = runCatching { LocalDate.parse(draft.date) }.getOrNull()
-                                when {
-                                    draft.amount.toDoubleOrNull()?.let { it > 0.0 } != true ->
-                                        "Enter a valid amount for $label"
-                                    parsedDate == null ->
-                                        "Use the date format yyyy-MM-dd for $label"
-                                    draft.categoryId == null ->
-                                        "Pick a category for $label"
-                                    else -> null
-                                }
-                            }
-                        }
-                        if (problem != null) {
-                            error = problem
-                        } else if (userId != null && !isSavingAll) {
-                            error = null
-                            isSavingAll = true
-                            saveScope.launch {
-                                var saved = 0
-                                var mainSaved = !includeForm
-                                var firstError: String? = null
-
-                                if (includeForm && value != null && selectedIncomeCategoryId != null) {
-                                    val mainIncome = Income(
-                                        userId = userId,
-                                        amount = value,
-                                        categoryId = selectedIncomeCategoryId,
-                                        incomeDate = runCatching {
-                                            LocalDate.parse(
-                                                displayDate,
-                                                DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy")
-                                            ).toString()
-                                        }.getOrDefault(displayDate),
-                                        description = description.trim().ifEmpty { "" }
-                                    )
-                                    val result = if (repeatIncome) {
-                                        incomeRepository.addRecurringIncome(
-                                            userId = userId,
-                                            categoryId = selectedIncomeCategoryId,
-                                            amount = value,
-                                            startDate = mainIncome.incomeDate,
-                                            frequency = recurringFrequency
-                                        ).fold(
-                                            onSuccess = { recurring ->
-                                                incomeRepository.addIncome(
-                                                    mainIncome.copy(recurringIncomeId = recurring.recurringIncomeId)
-                                                )
-                                            },
-                                            onFailure = { Result.failure(it) }
-                                        )
-                                    } else {
-                                        incomeRepository.addIncome(mainIncome)
-                                    }
-                                    result.onSuccess { saved++; mainSaved = true }
-                                        .onFailure { firstError = it.message }
-                                }
-
-                                val failed = mutableListOf<IncomeDraft>()
-                                incomeDrafts.forEach { draft ->
-                                    val draftIncome = Income(
-                                        userId = userId,
-                                        amount = draft.amount.toDouble(),
-                                        categoryId = draft.categoryId,
-                                        incomeDate = draft.date,
-                                        description = draft.description.trim()
-                                    )
-                                    val result = if (draft.repeatIncome) {
-                                        incomeRepository.addRecurringIncome(
-                                            userId = userId,
-                                            categoryId = draft.categoryId,
-                                            amount = draft.amount.toDouble(),
-                                            startDate = draft.date,
-                                            frequency = draft.recurringFrequency
-                                        ).fold(
-                                            onSuccess = { recurring ->
-                                                incomeRepository.addIncome(
-                                                    draftIncome.copy(recurringIncomeId = recurring.recurringIncomeId)
-                                                )
-                                            },
-                                            onFailure = { Result.failure(it) }
-                                        )
-                                    } else {
-                                        incomeRepository.addIncome(draftIncome)
-                                    }
-                                    result.onSuccess { saved++ }
-                                        .onFailure {
-                                            failed += draft
-                                            if (firstError == null) firstError = it.message
-                                        }
-                                }
-
-                                incomeDrafts = failed
-                                if (mainSaved && includeForm) {
-                                    amount = ""
-                                    description = ""
-                                }
-                                isSavingAll = false
-
-                                if (failed.isEmpty() && mainSaved) {
-                                    Toast.makeText(
-                                        context,
-                                        if (saved == 1) "Income saved" else "$saved incomes saved",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                    onSaveSuccess()
-                                } else {
-                                    error = "$saved saved, ${failed.size + if (mainSaved) 0 else 1} failed" +
-                                            (firstError?.let { ": $it" } ?: "") +
-                                            ". Fix them and save again."
-                                }
-                            }
-                        }
-                        return@MoneeGradientButton
-                    }
-
                     when {
-                        value == null || value <= 0.0 -> error = "Enter a valid amount"
-                        isExpense && selectedCategoryId == null -> error = "Pick a category"
-                        isExpense && isFutureDate(formDate()) -> error = "An expense can't be dated in the future"
-                        !isExpense && selectedIncomeCategoryId == null -> error = "Pick a category"
+                        value == null || value <= 0.0 -> {
+                            validateForm()
+                            error = "Please fix the errors above"
+                        }
+                        !validateForm() -> error = "Please fix the errors above"
                         userId == null -> error = "User not logged in"
                         else -> {
                             error = null
@@ -1006,8 +873,6 @@ fun AddTransactionScreen(
                         isExpense && isSavingAll -> "Saving..."
                         isExpense && drafts.isNotEmpty() -> "✓ Save $count Expenses"
                         isExpense -> "✓ Save Expense"
-                        isSavingAll -> "Saving..."
-                        incomeDrafts.isNotEmpty() -> "✓ Save ${incomeDrafts.size + if (amount.isNotBlank()) 1 else 0} Incomes"
                         else -> "✓ Save Income"
                     },
                     fontWeight = FontWeight.SemiBold,
@@ -1020,21 +885,22 @@ fun AddTransactionScreen(
     }
 
     if (showDatePicker) {
+        // A small, fixed year range (and a start date inside it) keeps the calendar stable when
+        // switching between the keyboard (pen) mode and the calendar: the default 1900-2100
+        // range made it jump around for a few seconds.
+        val thisYear = LocalDate.now().year
+        val minYear = 2000
+        val maxYear = if (isExpense) thisYear else thisYear + 10
+        val pickerStart = formDate()
+            ?.takeIf { it.year in minYear..maxYear }
+            ?.let { if (isExpense && it.isAfter(LocalDate.now())) LocalDate.now() else it }
+            ?: LocalDate.now()
         val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = try {
-                LocalDate.parse(
-                    displayDate,
-                    DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy")
-                )
-                    .atStartOfDay(ZoneOffset.UTC)
-                    .toInstant()
-                    .toEpochMilli()
-            } catch (e: Exception) {
-                LocalDate.now()
-                    .atStartOfDay(ZoneOffset.UTC)
-                    .toInstant()
-                    .toEpochMilli()
-            },
+            initialSelectedDateMillis = pickerStart
+                .atStartOfDay(ZoneOffset.UTC)
+                .toInstant()
+                .toEpochMilli(),
+            yearRange = minYear..maxYear,
             selectableDates = object : SelectableDates {
                 override fun isSelectableDate(utcTimeMillis: Long): Boolean {
                     if (!isExpense) return true
@@ -1093,7 +959,8 @@ fun AddTransactionScreen(
 
 
     if (showAddIncomeCategory) {
-        AddIncomeCategoryDialog(
+        CategoryNameDialog(
+            title = "Add income category",
             isSaving = isSavingIncomeCategory,
             error = incomeCategorySaveError,
             onDismiss = { if (!isSavingIncomeCategory) showAddIncomeCategory = false },
@@ -1111,16 +978,7 @@ fun AddTransactionScreen(
                             .onSuccess { saved ->
                                 incomeCategories = (incomeCategories + saved)
                                     .distinctBy { it.incomeCategoryId }
-                                if (incomeCategoryTargetDraftId == null) {
-                                    selectedIncomeCategoryId = saved.incomeCategoryId
-                                } else {
-                                    incomeDrafts = incomeDrafts.map { draft ->
-                                        if (draft.id == incomeCategoryTargetDraftId) {
-                                            draft.copy(categoryId = saved.incomeCategoryId)
-                                        } else draft
-                                    }
-                                }
-                                incomeCategoryTargetDraftId = null
+                                selectedIncomeCategoryId = saved.incomeCategoryId
                                 showAddIncomeCategory = false
                             }
                             .onFailure {
@@ -1133,7 +991,8 @@ fun AddTransactionScreen(
         )
     }
     if (showAddCategory) {
-        AddCategoryDialog(
+        CategoryNameDialog(
+            title = "Add category",
             isSaving = isSavingCategory,
             error = categorySaveError,
             onDismiss = { if (!isSavingCategory) showAddCategory = false },
@@ -1163,193 +1022,104 @@ fun AddTransactionScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+// White "add category" dialog used for both expense and income categories (name max 30 characters)
+private val CATEGORY_ICONS = listOf(
+    "💰", "🍜", "🚌", "🛍️", "🛒", "📄", "🎬", "🏠", "💊", "🎓", "✈️", "🎁", "💼", "📈"
+)
+
 @Composable
-private fun IncomeDraftCard(
-    draft: IncomeDraft,
-    categories: List<IncomeCategory>,
-    enabled: Boolean,
-    onChange: (IncomeDraft) -> Unit,
-    onRemove: () -> Unit,
-    onAddCategory: () -> Unit
+private fun CategoryNameDialog(
+    title: String,
+    isSaving: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    onSave: (String, String) -> Unit
 ) {
-    val fieldShape = RoundedCornerShape(12.dp)
-    var showDatePicker by remember(draft.id) { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var icon by remember { mutableStateOf(CATEGORY_ICONS.first()) }
+    var nameError by remember { mutableStateOf<String?>(null) }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MoneeBorder)
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Income", fontWeight = FontWeight.SemiBold, color = MoneeInk)
-                IconButton(onClick = onRemove, enabled = enabled, modifier = Modifier.size(24.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Remove income", tint = MoneeMuted)
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            border = androidx.compose.foundation.BorderStroke(1.dp, MoneeBorder)
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MoneeInk)
+                Spacer(modifier = Modifier.height(16.dp))
 
-            OutlinedTextField(
-                value = draft.description,
-                onValueChange = { onChange(draft.copy(description = it.take(30))) },
-                label = { Text("Description") },
-                supportingText = { Text("${draft.description.length}/30") },
-                singleLine = true,
-                enabled = enabled,
-                shape = fieldShape,
-                colors = moneeFieldColors(),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
-                    value = draft.amount,
-                    onValueChange = { value ->
-                        if (value.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
-                            onChange(draft.copy(amount = value))
+                    value = name,
+                    onValueChange = {
+                        if (it.length <= 30) {
+                            name = it
+                            nameError = null
+                        } else {
+                            nameError = "Category name cannot exceed 30 characters"
                         }
                     },
-                    label = { Text("Amount") },
+                    label = { Text("Category name") },
                     singleLine = true,
-                    enabled = enabled,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = fieldShape,
+                    enabled = !isSaving,
+                    isError = nameError != null,
+                    supportingText = {
+                        if (nameError != null) {
+                            Text(nameError ?: "", color = MaterialTheme.colorScheme.error)
+                        } else {
+                            Text("${name.length}/30")
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
                     colors = moneeFieldColors(),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Box(modifier = Modifier.weight(1f)) {
-                    OutlinedTextField(
-                        value = draft.date,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Date") },
-                        singleLine = true,
-                        enabled = enabled,
-                        leadingIcon = {
-                            Icon(Icons.Default.DateRange, contentDescription = "Select date", tint = MoneeAmber)
-                        },
-                        shape = fieldShape,
-                        colors = moneeFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .clickable(enabled = enabled) { showDatePicker = true }
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
 
-            if (categories.isEmpty()) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("No income categories available", color = MoneeMuted, fontSize = 13.sp)
-                    AddIncomeCategoryChip(onClick = onAddCategory)
-                }
-            } else {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(categories) { category ->
-                        IncomeCategoryChip(
-                            label = category.name,
-                            icon = category.icon,
-                            selected = draft.categoryId == category.incomeCategoryId,
-                            onClick = { if (enabled) onChange(draft.copy(categoryId = category.incomeCategoryId)) }
-                        )
-                    }
-                    item { AddIncomeCategoryChip(onClick = onAddCategory) }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text("Repeat this income", fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                    Text("Automatically log this income", color = MoneeMuted, fontSize = 11.sp)
-                }
-                Switch(
-                    checked = draft.repeatIncome,
-                    onCheckedChange = { if (enabled) onChange(draft.copy(repeatIncome = it)) },
-                    enabled = enabled,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = MoneeYellow,
-                        checkedBorderColor = MoneeYellow,
-                        uncheckedThumbColor = Color.White,
-                        uncheckedTrackColor = MoneeBorder,
-                        uncheckedBorderColor = MoneeBorder
-                    )
-                )
-            }
-            if (draft.repeatIncome) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text("Icon", fontSize = 12.sp, color = MoneeMuted)
                 Spacer(modifier = Modifier.height(6.dp))
-                Text("Frequency", fontSize = 12.sp, color = MoneeMuted)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Monthly", "Weekly").forEach { frequency ->
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(CATEGORY_ICONS) { emoji ->
                         MoneeChip(
-                            selected = draft.recurringFrequency == frequency,
-                            onClick = {
-                                if (enabled) onChange(draft.copy(recurringFrequency = frequency))
+                            selected = icon == emoji,
+                            onClick = { icon = emoji },
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Text(emoji, fontSize = 18.sp) }
+                    }
+                }
+
+                error?.let {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        enabled = !isSaving,
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(50.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MoneeBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MoneeInk)
+                    ) { Text("Cancel") }
+                    MoneeGradientButton(
+                        onClick = {
+                            val trimmed = name.trim()
+                            when {
+                                trimmed.isEmpty() -> nameError = "Category name is required"
+                                trimmed.length > 30 -> nameError = "Category name cannot exceed 30 characters"
+                                else -> onSave(trimmed, icon)
                             }
-                        ) { Text(frequency, fontSize = 12.sp) }
+                        },
+                        enabled = !isSaving,
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Text(if (isSaving) "Saving..." else "Save", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
-        }
-    }
-
-    if (showDatePicker) {
-        val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = runCatching {
-                LocalDate.parse(draft.date)
-                    .atStartOfDay(ZoneOffset.UTC)
-                    .toInstant()
-                    .toEpochMilli()
-            }.getOrNull()
-        )
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    pickerState.selectedDateMillis?.let { millis ->
-                        val selectedDate = Instant.ofEpochMilli(millis)
-                            .atZone(ZoneOffset.UTC)
-                            .toLocalDate()
-                        onChange(draft.copy(date = selectedDate.toString()))
-                    }
-                    showDatePicker = false
-                }) { Text("OK", color = MoneeYellow) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) {
-                    Text("Cancel", color = MoneeMuted)
-                }
-            },
-            colors = DatePickerDefaults.colors(containerColor = Color.White)
-        ) {
-            DatePicker(
-                state = pickerState,
-                colors = DatePickerDefaults.colors(
-                    containerColor = Color.White,
-                    selectedDayContainerColor = MoneeYellow,
-                    selectedDayContentColor = Color.White,
-                    todayDateBorderColor = MoneeYellow,
-                    navigationContentColor = MoneeYellow
-                )
-            )
         }
     }
 }
@@ -1359,6 +1129,7 @@ private fun ReceiptDraftCard(
     draft: ReceiptDraft,
     categories: List<com.example.miniproject.data.Category>,
     enabled: Boolean,
+    showErrors: Boolean,
     onChange: (ReceiptDraft) -> Unit,
     onRemove: () -> Unit
 ) {
@@ -1366,7 +1137,17 @@ private fun ReceiptDraftCard(
     var descriptionError by remember { mutableStateOf(false) }  // ✅ Moved HERE
 
     val categoryName = categories.find { it.categoryId == draft.categoryId }?.name
-    val dateInFuture = isFutureDate(runCatching { LocalDate.parse(draft.date) }.getOrNull())
+    val parsedDate = runCatching { LocalDate.parse(draft.date) }.getOrNull()
+    val descTooLong = draft.description.length > 30
+    val amountErrorText = if (showErrors && draft.amount.toDoubleOrNull()?.let { it > 0.0 } != true) {
+        if (draft.amount.isBlank()) "Enter an amount" else "Must be above 0"
+    } else null
+    val dateErrorText = when {
+        isFutureDate(parsedDate) -> "Can't be in the future"
+        parsedDate == null && (showErrors || draft.date.length >= 10) -> "Use yyyy-MM-dd"
+        else -> null
+    }
+    val categoryMissing = showErrors && draft.categoryId == null
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1391,9 +1172,9 @@ private fun ReceiptDraftCard(
             OutlinedTextField(
                 value = draft.description,
                 onValueChange = {
-                    if (it.length <= 30) {
+                    if (it.length <= 30 || it.length < draft.description.length) {
                         onChange(draft.copy(description = it))
-                        if (it.length < 30) descriptionError = false
+                        descriptionError = false
                     } else {
                         descriptionError = true
                     }
@@ -1403,9 +1184,9 @@ private fun ReceiptDraftCard(
                 enabled = enabled,
                 shape = RoundedCornerShape(10.dp),
                 colors = moneeFieldColors(),
-                isError = descriptionError,
+                isError = descriptionError || descTooLong,
                 supportingText = {
-                    if (descriptionError) {
+                    if (descriptionError || descTooLong) {
                         Text("Description cannot exceed 30 characters", color = MaterialTheme.colorScheme.error)
                     } else {
                         Text("Maximum 30 characters")
@@ -1423,6 +1204,8 @@ private fun ReceiptDraftCard(
                     },
                     label = { Text("Amount") },
                     prefix = { Text("RM ") },
+                    isError = amountErrorText != null,
+                    supportingText = amountErrorText?.let { msg -> { Text(msg) } },
                     singleLine = true,
                     enabled = enabled,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1436,10 +1219,8 @@ private fun ReceiptDraftCard(
                     label = { Text("Date (yyyy-MM-dd)") },
                     singleLine = true,
                     enabled = enabled,
-                    isError = dateInFuture,
-                    supportingText = if (dateInFuture) {
-                        { Text("Can't be in the future") }
-                    } else null,
+                    isError = dateErrorText != null,
+                    supportingText = dateErrorText?.let { msg -> { Text(msg) } },
                     shape = RoundedCornerShape(10.dp),
                     colors = moneeFieldColors(),
                     modifier = Modifier.weight(1f)
@@ -1452,7 +1233,10 @@ private fun ReceiptDraftCard(
                     enabled = enabled,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MoneeBorder),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (categoryMissing) MaterialTheme.colorScheme.error else MoneeBorder
+                    ),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MoneeInk)
                 ) {
                     Text(categoryName?.let { "Category: $it" } ?: "Pick a category")
@@ -1468,6 +1252,14 @@ private fun ReceiptDraftCard(
                         )
                     }
                 }
+            }
+            if (categoryMissing) {
+                Text(
+                    text = "Pick a category",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                )
             }
         }
     }

@@ -22,6 +22,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -32,7 +33,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.miniproject.data.SplitBill
 import com.example.miniproject.ui.theme.MiniProjectTheme
-import com.example.miniproject.ui.theme.MoneeAmber
 import com.example.miniproject.ui.theme.MoneeBorder
 import com.example.miniproject.ui.theme.MoneeChip
 import com.example.miniproject.ui.theme.MoneeCream
@@ -194,6 +194,7 @@ fun SplitBillScreen(
                         currentMonth = monthDisplay,
                         onPrevMonth = { currentMonth = currentMonth.minusMonths(1) },
                         onNextMonth = { currentMonth = currentMonth.plusMonths(1) },
+                        canGoNext = YearMonth.from(currentMonth).isBefore(YearMonth.now()),
                         onMonthClick = { showMonthPicker = true },
                         youOwe = uiState.youOwe,
                         owedToYou = uiState.owedToYou
@@ -222,7 +223,7 @@ fun SplitBillScreen(
                         TextButton(onClick = onSeeAllClick) {
                             Text(
                                 "See all",
-                                color = MoneeAmber,
+                                color = MoneeGreen,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -276,7 +277,7 @@ fun SplitBillScreen(
                                 SplitBillItemRow(
                                     bill = bill,
                                     onClick = { onBillClick(bill.splitBillId) },
-                                    onDelete = { billToDelete = bill }
+                                    onDelete = if (bill.userId == userId) { { billToDelete = bill } } else null
                                 )
                             }
                         }
@@ -332,7 +333,8 @@ fun MonthNavigationCard(
     onNextMonth: () -> Unit,
     onMonthClick: () -> Unit,
     youOwe: Double,
-    owedToYou: Double
+    owedToYou: Double,
+    canGoNext: Boolean = true
 ) {
     val netBalance = owedToYou - youOwe
 
@@ -362,11 +364,11 @@ fun MonthNavigationCard(
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.clickable { onMonthClick() }
                 )
-                IconButton(onClick = onNextMonth, modifier = Modifier.size(24.dp)) {
+                IconButton(onClick = onNextMonth, enabled = canGoNext, modifier = Modifier.size(24.dp)) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowRight,
                         contentDescription = "Next",
-                        tint = MoneeMuted,
+                        tint = MoneeMuted.copy(alpha = if (canGoNext) 1f else 0.3f),
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -451,7 +453,11 @@ fun MonthPickerDialog(
             "July", "August", "September", "October", "November", "December"
         )
     }
-    val years = remember { (2024..2030).toList() }
+    // Only past and current months: future years and months can't be selected
+    val now = remember { YearMonth.now() }
+    val years = remember { (2024..now.year).toList() }
+    fun isFutureMonth(year: Int, month: Int) =
+        year > now.year || (year == now.year && month > now.monthValue)
 
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -489,7 +495,11 @@ fun MonthPickerDialog(
                     items(years) { year ->
                         MoneeChip(
                             selected = year == selectedYear,
-                            onClick = { selectedYear = year },
+                            onClick = {
+                                selectedYear = year
+                                // keep the month valid when moving to the current year
+                                if (isFutureMonth(year, selectedMonth)) selectedMonth = now.monthValue
+                            },
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Text(
@@ -505,15 +515,18 @@ fun MonthPickerDialog(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(months) { monthName ->
                         val monthNumber = months.indexOf(monthName) + 1
-                        MoneeChip(
-                            selected = monthNumber == selectedMonth,
-                            onClick = { selectedMonth = monthNumber },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(
-                                text = monthName,
-                                fontWeight = if (monthNumber == selectedMonth) FontWeight.SemiBold else FontWeight.Normal
-                            )
+                        val future = isFutureMonth(selectedYear, monthNumber)
+                        Box(modifier = Modifier.alpha(if (future) 0.35f else 1f)) {
+                            MoneeChip(
+                                selected = monthNumber == selectedMonth,
+                                onClick = { if (!future) selectedMonth = monthNumber },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(
+                                    text = monthName,
+                                    fontWeight = if (monthNumber == selectedMonth) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
                         }
                     }
                 }

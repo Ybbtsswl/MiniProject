@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -83,6 +84,18 @@ enum class MoneeTab(val label: String) {
     BUDGET("Budget"),
     SAVINGS("Savings"),
     ANALYTICS("Analytics"),
+}
+
+// Safe "back": pressing back (or the on-screen arrow) many times quickly used to call
+// popBackStack() again while the previous screen was still animating out, which could pop
+// the root screen and leave the app on a blank screen or crash it.
+// Only go back when the current screen is fully shown AND there is a screen to go back to.
+private fun NavHostController.safeBack() {
+    if (currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED &&
+        previousBackStackEntry != null
+    ) {
+        popBackStack()
+    }
 }
 
 @Composable
@@ -170,7 +183,7 @@ fun AppNavHost(
                         popUpTo(Screen.ForgotPassword.route) { inclusive = true }
                     }
                 },
-                onBack = { navController.popBackStack() }
+                onBack = { navController.safeBack() }
             )
         }
 
@@ -195,7 +208,7 @@ fun AppNavHost(
                     }
                 },
                 // Return to the existing registration screen so its entered fields remain.
-                onBack = { navController.popBackStack() }
+                onBack = { navController.safeBack() }
             )
         }
 
@@ -260,7 +273,7 @@ fun AppNavHost(
             val userId = supabaseClient.auth.currentUserOrNull()?.id
             ExpenseScreen(
                 userId = userId,
-                onBack = { navController.popBackStack() },
+                onBack = { navController.safeBack() },
                 onAddClick = {
                     userId?.let { navController.navigate(Screen.AddTransaction.createRoute(it)) }
                 },
@@ -275,7 +288,7 @@ fun AppNavHost(
             if (userId != null) {
                 IncomeScreen(
                     userId = userId,
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.safeBack() },
                     onSeeAll = { month -> navController.navigate(Screen.AllIncome.createRoute(month)) },
                     onAddIncome = {
                         navController.navigate(Screen.AddTransaction.createRoute(userId, income = true))
@@ -294,7 +307,7 @@ fun AppNavHost(
                 AllIncomeScreen(
                     userId = userId,
                     initialMonth = month,
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.safeBack() },
                     onAddIncome = {
                         navController.navigate(Screen.AddTransaction.createRoute(userId, income = true))
                     }
@@ -305,7 +318,7 @@ fun AppNavHost(
         composable(Screen.AllExpenses.route) {
             AllExpensesScreen(
                 userId = supabaseClient.auth.currentUserOrNull()?.id,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.safeBack() }
             )
         }
 
@@ -313,7 +326,7 @@ fun AppNavHost(
             val userId = supabaseClient.auth.currentUserOrNull()?.id
             AllTransactionsScreen(
                 userId = userId,
-                onBack = { navController.popBackStack() },
+                onBack = { navController.safeBack() },
                 onAddTransaction = {
                     userId?.let { navController.navigate(Screen.AddTransaction.createRoute(it)) }
                 }
@@ -323,7 +336,7 @@ fun AppNavHost(
         composable(Screen.Budget.route) {
             BudgetScreen(
                 userId = supabaseClient.auth.currentUserOrNull()?.id,
-                onBack = { navController.popBackStack() },
+                onBack = { navController.safeBack() },
                 onManageExpenses = { navController.navigate(Screen.Expense.route) }
             )
         }
@@ -331,7 +344,7 @@ fun AppNavHost(
         composable(Screen.Savings.route) {
             SavingsScreen(
                 userId = supabaseClient.auth.currentUserOrNull()?.id,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.safeBack() }
             )
         }
 
@@ -350,7 +363,7 @@ fun AppNavHost(
             val userId = supabaseClient.auth.currentUserOrNull()?.id
             FinancialReportScreen(
                 userId = userId,
-                onBack = { navController.popBackStack() },
+                onBack = { navController.safeBack() },
                 onHome = { returnToDashboard(0) },
                 onAdd = {
                     userId?.let { navController.navigate(Screen.AddTransaction.createRoute(it)) }
@@ -373,8 +386,8 @@ fun AppNavHost(
             val userId = backStackEntry.arguments?.getString("userId")!!
             AddTransactionScreen(
                 userId = userId,
-                onBack = { navController.popBackStack() },
-                onSaveSuccess = { navController.popBackStack() },
+                onBack = { navController.safeBack() },
+                onSaveSuccess = { navController.safeBack() },
                 initialIsExpense = backStackEntry.arguments?.getBoolean("income") != true
             )
         }
@@ -388,10 +401,10 @@ fun AppNavHost(
             AddSplitBillScreen(
                 userId = userId,
                 viewModel = splitBillViewModel,
-                onBack = { navController.popBackStack() },
+                onBack = { navController.safeBack() },
                 onSuccess = {
                     splitBillViewModel.loadBills(userId)   // so the new bill shows in the list
-                    navController.popBackStack()
+                    navController.safeBack()
                 }
             )
         }
@@ -417,7 +430,7 @@ fun AppNavHost(
                 onCreateClick = {
                     navController.navigate(Screen.AddSplitBill.createRoute(userId))
                 },
-                onBack = { navController.popBackStack() },
+                onBack = { navController.safeBack() },
                 onSeeAllClick = {
                     navController.navigate(Screen.AllSplitBills.createRoute(userId))
                 }
@@ -438,7 +451,7 @@ fun AppNavHost(
                 onBillClick = { billId ->
                     navController.navigate(Screen.SplitBillDetail.createRoute(billId))
                 },
-                onBack = { navController.popBackStack() }
+                onBack = { navController.safeBack() }
             )
         }
 
@@ -456,11 +469,11 @@ fun AppNavHost(
                 userId = userId,
                 viewModel = splitBillViewModel,
                 editBillId = billId,
-                onBack = { navController.popBackStack() },
+                onBack = { navController.safeBack() },
                 onSuccess = {
                     splitBillViewModel.loadBills(userId)
                     navController.previousBackStackEntry?.savedStateHandle?.set("refresh_bill", true)
-                    navController.popBackStack()   // back to the detail screen
+                    navController.safeBack()   // back to the detail screen
                 }
             )
         }
@@ -517,14 +530,14 @@ fun AppNavHost(
                         allocations = data.allocations,
                         currentUserId = userId ?: "",
                         errorMessage = uiState.error,
-                        onBack = { navController.popBackStack() },
+                        onBack = { navController.safeBack() },
                         onEdit = {
                             userId?.let { navController.navigate(Screen.EditSplitBill.createRoute(it, billId)) }
                         },
                         onDelete = {
                             if (userId != null) {
                                 splitBillViewModel.deleteBill(billId, userId, java.time.LocalDate.now()) {
-                                    navController.popBackStack()
+                                    navController.safeBack()
                                 }
                             }
                         },
