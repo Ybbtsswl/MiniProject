@@ -88,9 +88,11 @@ class BudgetViewModel : ViewModel() {
             OfflineSync.cacheBudgets(uid, records)
             rebuildBudgets(uid)
         } catch (error: Exception) {
-            if (OfflineSync.isNetworkError(error) && cached != null) {
+            if (OfflineSync.isNetworkError(error)) {
                 OfflineSync.markReachable(false)
-                records = cached
+                // A first offline launch has no cached budgets yet; show an empty
+                // management screen instead of displaying a fatal retry snackbar.
+                records = cached.orEmpty()
                 rebuildBudgets(uid)
             } else throw error
         }
@@ -316,11 +318,23 @@ class SavingsViewModel : ViewModel() {
             pendingInvitations = emptyList()
             return
         }
-        val profiles =
+        val profiles = try {
             SupabaseClient.instance
                 .from("profiles")
                 .select { filter { eq("User_id", uid) } }
                 .decodeList<Profile>()
+        } catch (error: Exception) {
+            if (OfflineSync.isNetworkError(error)) {
+                OfflineSync.markReachable(false)
+                records = cached.orEmpty()
+                savingsGoals = mapSavingGoals(records)
+                registeredUsers = emptyList()
+                groupChallenges = emptyList()
+                pendingInvitations = emptyList()
+                return
+            }
+            throw error
+        }
         currentUserName = profiles.firstOrNull()?.fullName.orEmpty()
         try {
             records = repository.getGoals(uid).getOrThrow()

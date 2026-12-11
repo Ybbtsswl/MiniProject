@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -162,6 +163,7 @@ fun computeSavingGoalStatus(currentAmount: Double, targetAmount: Double, deadlin
 @Composable
 fun SavingsManagementScreen(
     vm: SavingsViewModel,
+    isOffline: Boolean = false,
     showMessage: (String) -> Unit,
     onAddGoal: () -> Unit,
 ) {
@@ -339,6 +341,15 @@ fun SavingsManagementScreen(
                         fontWeight = FontWeight.Bold,
                         color = MoneeColors.Slate500,
                     )
+                        if (isOffline && vm.savingsGoals.isEmpty()) {
+                            Text(
+                                "No internet. This data isn't saved on your phone, so it can't be shown. Connect to the internet to see it.",
+                                color = MoneeColors.DangerRed,
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            )
+                        }
                 }
 
                 items(vm.savingsGoals, key = { it.goalId }) { goal ->
@@ -630,6 +641,7 @@ fun SavingsManagementScreen(
         if (liveGoal != null) {
             SavingsGoalDetailsDialog(
                 goal = liveGoal,
+                isOffline = isOffline,
                 onDismiss = { detailsGoalId = null },
                 onAddContribution = { amount, date ->
                     scope.launch {
@@ -1455,7 +1467,13 @@ fun SavingsGoalFormDialog(
                                 contentColor = Color(0xFF202020),
                             ),
                     ) {
-                        Text(confirmText, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = confirmText,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
             }
@@ -1466,11 +1484,13 @@ fun SavingsGoalFormDialog(
 @Composable
 fun SavingsGoalDetailsDialog(
     goal: SavingGoal,
+    isOffline: Boolean = false,
     onDismiss: () -> Unit,
     onAddContribution: (Double, String) -> Unit,
 ) {
     var amt by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(LocalDate.now().toString()) }
+    var contributionError by remember { mutableStateOf<String?>(null) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1578,7 +1598,10 @@ fun SavingsGoalDetailsDialog(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     value = amt,
-                                    onValueChange = { amt = it },
+                                    onValueChange = {
+                                        amt = it
+                                        contributionError = null
+                                    },
                                     label = { Text("Amount (RM)") },
                                     keyboardOptions =
                                         KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1587,15 +1610,39 @@ fun SavingsGoalDetailsDialog(
                                 )
                                 MoneeDateField(
                                     value = date,
-                                    onDateSelected = { date = it },
+                                    onDateSelected = {
+                                        date = it
+                                        contributionError = null
+                                    },
                                     label = "Date",
                                     modifier = Modifier.weight(1f),
                                 )
                             }
+                            contributionError?.let { message ->
+                                Text(
+                                    text = message,
+                                    color = Color(0xFFE53935),
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                             Button(
                                 onClick = {
-                                    onAddContribution(amt.toDoubleOrNull() ?: 0.0, date)
-                                    amt = ""
+                                    val amount = amt.toDoubleOrNull()
+                                    when {
+                                        amount == null || !amount.isFinite() || amount <= 0.0 -> {
+                                            contributionError = "Enter a positive amount."
+                                        }
+                                        date.isBlank() -> {
+                                            contributionError = "Select a valid date."
+                                        }
+                                        else -> {
+                                            contributionError = null
+                                            onAddContribution(amount, date)
+                                            amt = ""
+                                            onDismiss()
+                                        }
+                                    }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp),
@@ -1606,6 +1653,15 @@ fun SavingsGoalDetailsDialog(
                                     ),
                             ) {
                                 Text("Add Contribution", fontWeight = FontWeight.Bold)
+                            }
+                            if (isOffline) {
+                                Text(
+                                    "No internet. This data isn't saved on your phone, so it can't be shown. Connect to the internet to see it.",
+                                    color = Color(0xFFE53935),
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                )
                             }
                         }
                     }

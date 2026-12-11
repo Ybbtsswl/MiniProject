@@ -45,8 +45,8 @@ class FinancialReportViewModel : ViewModel() {
     private fun offlineNow(): Boolean = OfflineSync.ready && !OfflineSync.isOnlineNow()
 
     suspend fun load() {
-        incomes = IncomeRepository().getIncomeOfflineAware(userId()).getOrThrow()
-        expenses = ExpenseRepository().getExpensesOfflineAware(userId()).getOrThrow()
+        incomes = IncomeRepository().getIncomeOfflineAware(userId()).getOrDefault(emptyList())
+        expenses = ExpenseRepository().getExpensesOfflineAware(userId()).getOrDefault(emptyList())
     }
 
     fun updateMonthSelection(value: String) {
@@ -213,8 +213,8 @@ class FinancialReportViewModel : ViewModel() {
     ): Result<String> {
         return try {
             val freshUserId = userId()
-            incomes = IncomeRepository().getIncomeOfflineAware(freshUserId).getOrThrow()
-            expenses = ExpenseRepository().getExpensesOfflineAware(freshUserId).getOrThrow()
+            incomes = IncomeRepository().getIncomeOfflineAware(freshUserId).getOrDefault(emptyList())
+            expenses = ExpenseRepository().getExpensesOfflineAware(freshUserId).getOrDefault(emptyList())
             val report = generatedReport ?: createFinancialReport(budgets).getOrThrow()
             val start = report.startDate
             val end = report.endDate

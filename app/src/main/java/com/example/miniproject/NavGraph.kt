@@ -373,7 +373,7 @@ fun AppNavHost(
             val userId = supabaseClient.auth.currentUserOrNull()?.id
             FinancialReportScreen(
                 userId = userId,
-                onBack = { navController.safeBack() },
+                onBack = { returnToDashboard(0) },
                 onHome = { returnToDashboard(0) },
                 onAdd = {
                     userId?.let { navController.navigate(Screen.AddTransaction.createRoute(it)) }
