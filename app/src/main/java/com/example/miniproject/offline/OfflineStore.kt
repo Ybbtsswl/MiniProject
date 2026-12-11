@@ -2,7 +2,9 @@ package com.example.miniproject.offline
 
 import android.util.Log
 import com.example.miniproject.data.Category
+import com.example.miniproject.data.Budget
 import com.example.miniproject.data.Expense
+import com.example.miniproject.data.FinancialReport
 import com.example.miniproject.data.Income
 import com.example.miniproject.data.IncomeCategory
 import com.example.miniproject.data.RecurringIncome
@@ -13,6 +15,7 @@ import com.example.miniproject.data.SplitAllocation
 import com.example.miniproject.data.SplitBill
 import com.example.miniproject.data.SplitItem
 import com.example.miniproject.data.SplitMember
+import com.example.miniproject.data.SavingGoal
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -85,6 +88,12 @@ data class OfflineData(
     val cachedAll: Boolean = false,                     // true once every expense has been downloaded
     val cachedIncomeAll: Boolean = false,
     val categories: List<Category> = emptyList(),
+    val budgets: List<Budget> = emptyList(),
+    val cachedBudgets: Boolean = false,
+    val savingGoals: List<SavingGoal> = emptyList(),
+    val cachedSavingGoals: Boolean = false,
+    val financialReports: List<FinancialReport> = emptyList(),
+    val cachedFinancialReports: Boolean = false,
     val pending: List<PendingOp> = emptyList(),          // changes waiting to be sent
     val splitBills: List<SplitBill> = emptyList(),      // server copy of split bills
     val cachedSplitBillsAll: Boolean = false,

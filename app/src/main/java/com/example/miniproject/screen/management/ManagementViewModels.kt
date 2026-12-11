@@ -8,6 +8,7 @@ import com.example.miniproject.data.Budget as BudgetRecord
 import com.example.miniproject.data.Profile
 import com.example.miniproject.data.SavingGoal as GoalRecord
 import com.example.miniproject.repository.*
+import com.example.miniproject.offline.OfflineSync
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
 import java.time.LocalDate
@@ -38,14 +39,10 @@ class BudgetViewModel : ViewModel() {
     private val repository = BudgetRepository()
     private var records = emptyList<BudgetRecord>()
 
-    suspend fun load() {
-        val uid = userId()
-        records =
-            SupabaseClient.instance
-                .from("budgets")
-                .select { filter { eq("user_id", uid) } }
-                .decodeList<BudgetRecord>()
-        val expenses = ExpenseRepository().getExpenses(uid).getOrThrow()
+    private fun offlineNow(): Boolean = OfflineSync.ready && !OfflineSync.isOnlineNow()
+
+    private suspend fun rebuildBudgets(uid: String) {
+        val expenses = ExpenseRepository().getExpensesOfflineAware(uid).getOrDefault(emptyList())
         budgets =
             records
                 .filterNot { metadata(it.budgetName).optBoolean("archived") }
@@ -69,12 +66,34 @@ class BudgetViewModel : ViewModel() {
                         LocalDate.parse(row.endDate),
                         computeBudgetStatus(spent, row.amountLimit),
                         category = category,
-                        expenses =
-                            matches.map {
-                                BudgetExpense(it.expenseId, it.description, it.amount, it.date)
-                            },
+                        expenses = matches.map { BudgetExpense(it.expenseId, it.description, it.amount, it.date) },
                     )
                 }
+    }
+
+    suspend fun load() {
+        val uid = userId()
+        val cached = OfflineSync.readBudgets(uid)
+        if (offlineNow()) {
+            records = cached.orEmpty()
+            rebuildBudgets(uid)
+            return
+        }
+        try {
+            records =
+                SupabaseClient.instance
+                    .from("budgets")
+                    .select { filter { eq("user_id", uid) } }
+                    .decodeList<BudgetRecord>()
+            OfflineSync.cacheBudgets(uid, records)
+            rebuildBudgets(uid)
+        } catch (error: Exception) {
+            if (OfflineSync.isNetworkError(error) && cached != null) {
+                OfflineSync.markReachable(false)
+                records = cached
+                rebuildBudgets(uid)
+            } else throw error
+        }
     }
 
     fun getActiveBudgetAlerts() =
@@ -128,8 +147,22 @@ class BudgetViewModel : ViewModel() {
                         startDate = start,
                         endDate = end,
                     )
-                if (old == null) repository.createBudget(record).getOrThrow()
-                else repository.updateBudget(record).getOrThrow()
+                if (offlineNow()) {
+                    val local = if (old == null) record.copy(budgetId = "local-${UUID.randomUUID()}") else record
+                    OfflineSync.saveLocalBudget(userId(), local)
+                    load()
+                    return@runCatching "Budget saved offline. It will sync when you are online."
+                }
+                val saved = if (old == null) repository.createBudget(record) else repository.updateBudget(record)
+                if (saved.isFailure && OfflineSync.isNetworkError(saved.exceptionOrNull())) {
+                    OfflineSync.markReachable(false)
+                    val local = if (old == null) record.copy(budgetId = "local-${UUID.randomUUID()}") else record
+                    OfflineSync.saveLocalBudget(userId(), local)
+                    load()
+                    return@runCatching "Budget saved offline. It will sync when you are online."
+                }
+                saved.getOrThrow()
+                OfflineSync.cacheBudgets(userId(), records.filterNot { it.budgetId == record.budgetId } + record)
                 load()
                 "Budget saved."
             }
@@ -159,7 +192,16 @@ class BudgetViewModel : ViewModel() {
                 metadata(old.budgetName)
                     .put("name", budgets.first { it.budgetId == id }.budgetName)
                     .put("archived", true)
-            repository.updateBudget(old.copy(budgetName = meta.toString())).getOrThrow()
+            val archived = old.copy(budgetName = meta.toString())
+            if (offlineNow()) {
+                OfflineSync.saveLocalBudget(userId(), archived)
+            } else {
+                val result = repository.updateBudget(archived)
+                if (result.isFailure && OfflineSync.isNetworkError(result.exceptionOrNull())) {
+                    OfflineSync.markReachable(false)
+                    OfflineSync.saveLocalBudget(userId(), archived)
+                } else result.getOrThrow()
+            }
             load()
         }
     }
@@ -180,23 +222,36 @@ class BudgetViewModel : ViewModel() {
                 require(parsed in budget.startDate..budget.endDate) {
                     "Expense must be within the budget dates."
                 }
-                val categories = ExpenseRepository().getCategories(userId()).getOrThrow()
+                val categories = ExpenseRepository().getCategories(userId()).getOrDefault(emptyList())
                 val category =
                     categories.find {
                         categoryName(it.name).equals(categoryName(budget.category), true)
                     }
-                SupabaseClient.instance
-                    .from("expenses")
-                    .insert(
-                        buildJsonObject {
-                            put("user_id", userId())
-                            put("amount", amount)
-                            put("date", date)
-                            put("description", description)
-                            put("category", category?.name ?: budget.category)
-                            category?.let { put("category_id", it.categoryId) }
-                        }
-                    )
+                val uid = userId()
+                if (offlineNow()) {
+                    ExpenseRepository().addExpenseOfflineAware(
+                        com.example.miniproject.data.Expense(
+                            userId = uid,
+                            categoryId = category?.categoryId.orEmpty(),
+                            amount = amount,
+                            category = category?.name ?: budget.category,
+                            date = date,
+                            description = description,
+                        )
+                    ).getOrThrow()
+                    load()
+                    return@runCatching "Expense saved offline. It will sync when you are online."
+                }
+                SupabaseClient.instance.from("expenses").insert(
+                    buildJsonObject {
+                        put("user_id", uid)
+                        put("amount", amount)
+                        put("date", date)
+                        put("description", description)
+                        put("category", category?.name ?: budget.category)
+                        category?.let { put("category_id", it.categoryId) }
+                    }
+                )
                 load()
                 val updated = budgets.first { it.budgetId == budgetId }
                 repository
@@ -223,46 +278,63 @@ class SavingsViewModel : ViewModel() {
     private var records = emptyList<GoalRecord>()
     private val lock = Mutex()
 
+    private fun offlineNow(): Boolean = OfflineSync.ready && !OfflineSync.isOnlineNow()
+
+    private fun mapSavingGoals(rows: List<GoalRecord>): List<SavingGoal> = rows
+        .filterNot { metadata(it.description).optBoolean("archived") }
+        .map { row ->
+            val meta = metadata(row.description)
+            val entries = meta.optJSONArray("contributions") ?: JSONArray()
+            SavingGoal(
+                row.goalId,
+                row.userId,
+                row.goalName,
+                meta.optString("text", row.description),
+                row.targetAmount,
+                row.currentAmount,
+                row.remainingAmount,
+                row.deadline,
+                row.progressPercentage,
+                computeSavingGoalStatus(row.currentAmount, row.targetAmount, row.deadline),
+                meta.optString("start", row.createdAt.take(10).ifBlank { LocalDate.now().toString() }),
+                List(entries.length()) { i ->
+                    entries.getJSONObject(i).let {
+                        SavingsContribution(it.getString("id"), it.getDouble("amount"), it.getString("date"))
+                    }
+                },
+            )
+        }
+
     suspend fun load() {
+        val uid = userId()
+        val cached = OfflineSync.readSavingGoals(uid)
+        if (offlineNow()) {
+            records = cached.orEmpty()
+            savingsGoals = mapSavingGoals(records)
+            registeredUsers = emptyList()
+            groupChallenges = emptyList()
+            pendingInvitations = emptyList()
+            return
+        }
         val profiles =
             SupabaseClient.instance
                 .from("profiles")
-                .select { filter { eq("User_id", userId()) } }
+                .select { filter { eq("User_id", uid) } }
                 .decodeList<Profile>()
         currentUserName = profiles.firstOrNull()?.fullName.orEmpty()
-        records = repository.getGoals(userId()).getOrThrow()
-        savingsGoals =
-            records
-                .filterNot { metadata(it.description).optBoolean("archived") }
-                .map { row ->
-                    val meta = metadata(row.description)
-                    val entries = meta.optJSONArray("contributions") ?: JSONArray()
-                    SavingGoal(
-                        row.goalId,
-                        row.userId,
-                        row.goalName,
-                        meta.optString("text", row.description),
-                        row.targetAmount,
-                        row.currentAmount,
-                        row.remainingAmount,
-                        row.deadline,
-                        row.progressPercentage,
-                        computeSavingGoalStatus(row.currentAmount, row.targetAmount, row.deadline),
-                        meta.optString(
-                            "start",
-                            row.createdAt.take(10).ifBlank { LocalDate.now().toString() },
-                        ),
-                        List(entries.length()) { i ->
-                            entries.getJSONObject(i).let {
-                                SavingsContribution(
-                                    it.getString("id"),
-                                    it.getDouble("amount"),
-                                    it.getString("date"),
-                                )
-                            }
-                        },
-                    )
-                }
+        try {
+            records = repository.getGoals(uid).getOrThrow()
+            OfflineSync.cacheSavingGoals(uid, records)
+            savingsGoals = mapSavingGoals(records)
+        } catch (error: Exception) {
+            if (OfflineSync.isNetworkError(error) && cached != null) {
+                OfflineSync.markReachable(false)
+                records = cached
+                savingsGoals = mapSavingGoals(records)
+                return
+            }
+            throw error
+        }
 
         loadSharedSavings()
     }
@@ -377,20 +449,27 @@ class SavingsViewModel : ViewModel() {
                     metadata(old?.description.orEmpty())
                         .put("text", description)
                         .put("start", start)
-                repository
-                    .saveGoal(
-                        GoalRecord(
-                            id ?: UUID.randomUUID().toString(),
-                            userId(),
-                            name,
-                            meta.toString(),
-                            target,
-                            old?.currentAmount ?: 0.0,
-                            deadline = deadline,
-                        ),
-                        old,
-                    )
-                    .getOrThrow()
+                val uid = userId()
+                val goal = GoalRecord(
+                    id ?: UUID.randomUUID().toString(), uid, name, meta.toString(), target,
+                    old?.currentAmount ?: 0.0, deadline = deadline,
+                )
+                if (offlineNow()) {
+                    val local = if (old == null) goal.copy(goalId = "local-${UUID.randomUUID()}") else goal
+                    OfflineSync.saveLocalSavingGoal(uid, local)
+                    load()
+                    return@runCatching "Goal saved offline. It will sync when you are online."
+                }
+                val result = repository.saveGoal(goal, old)
+                if (result.isFailure && OfflineSync.isNetworkError(result.exceptionOrNull())) {
+                    OfflineSync.markReachable(false)
+                    val local = if (old == null) goal.copy(goalId = "local-${UUID.randomUUID()}") else goal
+                    OfflineSync.saveLocalSavingGoal(uid, local)
+                    load()
+                    return@runCatching "Goal saved offline. It will sync when you are online."
+                }
+                result.getOrThrow()
+                OfflineSync.cacheSavingGoals(uid, records.filterNot { it.goalId == goal.goalId } + goal)
                 load()
                 "Goal saved."
             }
@@ -423,14 +502,16 @@ class SavingsViewModel : ViewModel() {
     suspend fun deleteSavingsGoal(id: String) =
         lock.withLock {
             val old = records.first { it.goalId == id }
-            repository
-                .saveGoal(
-                    old.copy(
-                        description = metadata(old.description).put("archived", true).toString()
-                    ),
-                    old,
-                )
-                .getOrThrow()
+            val archived = old.copy(description = metadata(old.description).put("archived", true).toString())
+            if (offlineNow()) {
+                OfflineSync.saveLocalSavingGoal(userId(), archived)
+            } else {
+                val result = repository.saveGoal(archived, old)
+                if (result.isFailure && OfflineSync.isNetworkError(result.exceptionOrNull())) {
+                    OfflineSync.markReachable(false)
+                    OfflineSync.saveLocalSavingGoal(userId(), archived)
+                } else result.getOrThrow()
+            }
             load()
         }
 
@@ -453,15 +534,20 @@ class SavingsViewModel : ViewModel() {
                         .put("date", date)
                 )
                 meta.put("contributions", entries)
-                repository
-                    .saveGoal(
-                        old.copy(
-                            currentAmount = old.currentAmount + amount,
-                            description = meta.toString(),
-                        ),
-                        old,
-                    )
-                    .getOrThrow()
+                val updated = old.copy(currentAmount = old.currentAmount + amount, description = meta.toString())
+                if (offlineNow()) {
+                    OfflineSync.saveLocalSavingGoal(userId(), updated)
+                    load()
+                    return@runCatching "Contribution saved offline. It will sync when you are online."
+                }
+                val result = repository.saveGoal(updated, old)
+                if (result.isFailure && OfflineSync.isNetworkError(result.exceptionOrNull())) {
+                    OfflineSync.markReachable(false)
+                    OfflineSync.saveLocalSavingGoal(userId(), updated)
+                    load()
+                    return@runCatching "Contribution saved offline. It will sync when you are online."
+                }
+                result.getOrThrow()
                 load()
                 "Contribution saved."
             }

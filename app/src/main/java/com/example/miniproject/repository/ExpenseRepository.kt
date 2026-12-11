@@ -3,6 +3,8 @@ package com.example.miniproject.repository
 import com.example.miniproject.SupabaseClient
 import com.example.miniproject.data.Category
 import com.example.miniproject.data.Expense
+import com.example.miniproject.offline.OfflineSync
+import com.example.miniproject.offline.OfflineUnavailableException
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +20,50 @@ class ExpenseRepository {
     private val supabase = SupabaseClient.instance
     private val expenseTable = "expenses"
     private val categoryTable = "categories"
+
+    /** Reads the phone cache when offline and refreshes it when Supabase is reachable. */
+    suspend fun getExpensesOfflineAware(userId: String): Result<List<Expense>> {
+        if (OfflineSync.ready && !OfflineSync.isOnlineNow()) {
+            return OfflineSync.readAll(userId)?.let { Result.success(OfflineSync.withPending(userId, it, null)) }
+                ?: Result.failure(OfflineUnavailableException("No expense records are available offline yet."))
+        }
+        val result = getExpenses(userId)
+        return when {
+            result.isSuccess -> {
+                val list = result.getOrThrow()
+                if (OfflineSync.ready) {
+                    OfflineSync.markReachable(true)
+                    OfflineSync.cacheAll(userId, list)
+                    Result.success(OfflineSync.withPending(userId, list, null))
+                } else result
+            }
+            OfflineSync.ready && OfflineSync.isNetworkError(result.exceptionOrNull()) -> {
+                OfflineSync.markReachable(false)
+                OfflineSync.readAll(userId)?.let { Result.success(OfflineSync.withPending(userId, it, null)) }
+                    ?: Result.failure(OfflineUnavailableException("No expense records are available offline yet."))
+            }
+            else -> result
+        }
+    }
+
+    /** Saves locally when there is no connection, then lets OfflineSync upload it later. */
+    suspend fun addExpenseOfflineAware(expense: Expense): Result<Expense> {
+        if (OfflineSync.ready && !OfflineSync.isOnlineNow()) {
+            val local = expense.copy(expenseId = OfflineSync.LOCAL_PREFIX + java.util.UUID.randomUUID())
+            OfflineSync.queueAdd(local)
+            return Result.success(local)
+        }
+        val result = addExpense(expense)
+        return if (result.isSuccess) {
+            OfflineSync.markReachable(true)
+            result
+        } else if (OfflineSync.ready && OfflineSync.isNetworkError(result.exceptionOrNull())) {
+            OfflineSync.markReachable(false)
+            val local = expense.copy(expenseId = OfflineSync.LOCAL_PREFIX + java.util.UUID.randomUUID())
+            OfflineSync.queueAdd(local)
+            Result.success(local)
+        } else result
+    }
 
     // ─── CATEGORIES ─────────────────────────────────────────────
 
