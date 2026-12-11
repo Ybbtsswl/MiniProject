@@ -25,11 +25,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -246,39 +248,53 @@ private fun ProfileContent(
         Spacer(Modifier.height(24.dp))
         Box(
             modifier = Modifier
-                .size(88.dp)
-                .clip(CircleShape)
-                .background(ProfileCard)
-                .padding(7.dp)
-                .clip(CircleShape)
-                .background(Color(0xFFFFE5B0))
-                .clickable(onClick = onChangeAvatar),
+                .size(104.dp),
             contentAlignment = Alignment.Center
         ) {
-            if (isUploadingAvatar) {
-                androidx.compose.material3.CircularProgressIndicator(
-                    modifier = Modifier.size(30.dp),
-                    color = ProfileText,
-                    strokeWidth = 3.dp
+            Box(
+                modifier = Modifier
+                    .size(88.dp)
+                    .clip(CircleShape)
+                    .background(ProfileCard)
+                    .padding(7.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFFFE5B0))
+                    .clickable(onClick = onChangeAvatar),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isUploadingAvatar) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(30.dp),
+                        color = ProfileText,
+                        strokeWidth = 3.dp
+                    )
+                } else if (!avatarUrl.isNullOrBlank()) {
+                    ProfileAvatarImage(
+                        imageUrl = avatarUrl,
+                        modifier = Modifier.fillMaxSize().clip(CircleShape),
+                    )
+                } else {
+                    Text("👩🏻", fontSize = 40.sp)
+                }
+            }
+
+            IconButton(
+                onClick = onChangeAvatar,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(30.dp)
+                    .background(ProfileCard, CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = "Change profile picture",
+                    tint = ProfileText,
+                    modifier = Modifier.size(17.dp)
                 )
-            } else if (!avatarUrl.isNullOrBlank()) {
-                ProfileAvatarImage(
-                    imageUrl = avatarUrl,
-                    modifier = Modifier.fillMaxSize().clip(CircleShape),
-                )
-            } else {
-                Text("👩🏻", fontSize = 40.sp)
             }
         }
 
-        Text(
-            "Tap the picture to change it",
-            color = ProfileMuted,
-            fontSize = 11.sp,
-            modifier = Modifier.padding(top = 6.dp).clickable(onClick = onChangeAvatar)
-        )
-
-        Text(name, color = ProfileText, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+        Text(name, color = ProfileText, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp))
         Text(email, color = ProfileMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp))
 
         userId?.takeIf { it.isNotBlank() }?.let { id ->
