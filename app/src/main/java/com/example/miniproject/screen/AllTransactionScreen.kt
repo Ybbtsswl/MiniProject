@@ -62,7 +62,7 @@ fun AllTransactionsScreen(
         isLoading = true
         error = null
         val e = expenseRepository.getExpenses(userId)
-        val i = incomeRepository.getIncome(userId)
+        val i = incomeRepository.getIncomeOfflineAware(userId)
         e.onSuccess { expenses = it }
         i.onSuccess { incomes = it }
         error = e.exceptionOrNull()?.message ?: i.exceptionOrNull()?.message

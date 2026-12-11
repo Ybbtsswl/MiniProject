@@ -34,6 +34,8 @@ import com.example.miniproject.data.Income
 import com.example.miniproject.data.IncomeCategory
 import com.example.miniproject.data.RecurringIncome
 import com.example.miniproject.repository.IncomeRepository
+import com.example.miniproject.offline.OfflineStatus
+import com.example.miniproject.offline.OfflineSync
 import com.example.miniproject.ui.theme.MoneeAmber
 import com.example.miniproject.ui.theme.MoneeBorder
 import com.example.miniproject.ui.theme.MoneeButtonBrush
@@ -80,6 +82,7 @@ fun IncomeScreen(
     var selectedIncome by remember { mutableStateOf<Income?>(null) }
     var editingIncome by remember { mutableStateOf<Income?>(null) }
     var recurringToStop by remember { mutableStateOf<RecurringIncome?>(null) }
+    var loadError by remember { mutableStateOf<String?>(null) }
     val incomeRepository = remember { IncomeRepository() }
     val lifecycleOwner = LocalLifecycleOwner.current
     val context = LocalContext.current
@@ -87,7 +90,12 @@ fun IncomeScreen(
 
     LaunchedEffect(userId, selectedMonth, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            incomes = incomeRepository.getIncome(userId).getOrDefault(emptyList())
+            val incomeResult = incomeRepository.getIncomeOfflineAware(userId)
+            incomes = incomeResult.getOrDefault(emptyList())
+            loadError = incomeResult.exceptionOrNull()?.let {
+                if (OfflineSync.isOnlineNow()) "Unable to load income records. Please try again."
+                else "No internet. This month is not saved on your phone yet, so it cannot be shown."
+            }
             categories = incomeRepository.getIncomeCategories().getOrDefault(emptyList())
             recurringIncomes = incomeRepository.getActiveRecurringIncome(userId).getOrDefault(emptyList())
         }
@@ -129,6 +137,7 @@ fun IncomeScreen(
                 .verticalScroll(rememberScrollState())
         ) {
             Spacer(modifier = Modifier.height(64.dp))
+            OfflineStatus(Modifier.padding(bottom = 8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -162,6 +171,14 @@ fun IncomeScreen(
                 }
             }
 
+            if (loadError != null) {
+                Text(
+                    text = loadError!!,
+                    color = MoneeRed,
+                    fontSize = 14.sp,
+                    modifier = Modifier.fillMaxWidth().padding(top = 76.dp, bottom = 250.dp)
+                )
+            } else {
             Spacer(modifier = Modifier.height(24.dp))
             Text("Summary by category", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MoneeInk)
             Text("Shown transactions · ${formatIncomeAmount(monthlyTotal)}", fontSize = 11.sp, color = MoneeMuted, modifier = Modifier.padding(top = 2.dp))
@@ -231,7 +248,9 @@ fun IncomeScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(bottom = 100.dp)
             ) {
-                if (filteredIncomes.isEmpty()) {
+                if (loadError != null) {
+                    Text(loadError!!, color = MoneeRed, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp))
+                } else if (filteredIncomes.isEmpty()) {
                     Text("No income records for this month", color = MoneeMuted, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp))
                 } else {
                     val grouped = filteredIncomes.groupBy { incomeDisplayDate(it.incomeDate) }
@@ -242,6 +261,7 @@ fun IncomeScreen(
                         }
                     }
                 }
+            }
             }
         }
 
@@ -303,10 +323,14 @@ fun IncomeScreen(
             onDelete = {
                 selectedIncome = null
                 scope.launch {
-                    incomeRepository.deleteIncome(income.incomeId, userId)
+                    incomeRepository.deleteIncomeOfflineAware(income)
                         .onSuccess {
                             incomes = incomes.filterNot { it.incomeId == income.incomeId }
-                            Toast.makeText(context, "Income deleted", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                if (income.incomeId.startsWith("local-")) "Income deleted offline" else "Income deleted",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                         .onFailure {
                             Toast.makeText(context, it.message ?: "Unable to delete income", Toast.LENGTH_LONG).show()
@@ -324,10 +348,14 @@ fun IncomeScreen(
             onSave = { updated ->
                 editingIncome = null
                 scope.launch {
-                    incomeRepository.updateIncome(updated)
+                    incomeRepository.updateIncomeOfflineAware(updated)
                         .onSuccess { saved ->
                             incomes = incomes.map { if (it.incomeId == saved.incomeId) saved else it }
-                            Toast.makeText(context, "Income updated", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                if (saved.incomeId.startsWith("local-")) "Income updated offline" else "Income updated",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                         .onFailure {
                             Toast.makeText(context, it.message ?: "Unable to update income", Toast.LENGTH_LONG).show()

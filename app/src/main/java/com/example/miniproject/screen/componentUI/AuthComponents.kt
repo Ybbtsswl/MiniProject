@@ -52,12 +52,13 @@ fun AuthField(
     value: String,
     onValueChange: (String) -> Unit,
     keyboardType: KeyboardType,
-    imeAction: ImeAction
+    imeAction: ImeAction,
+    modifier: Modifier = Modifier
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         label = { Text(text = label) },
         singleLine = true,
         shape = RoundedCornerShape(14.dp),
@@ -75,12 +76,13 @@ fun PasswordField(
     onValueChange: (String) -> Unit,
     visible: Boolean,
     onToggle: () -> Unit,
-    imeAction: ImeAction
+    imeAction: ImeAction,
+    modifier: Modifier = Modifier
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         label = { Text(text = label) },
         singleLine = true,
         shape = RoundedCornerShape(14.dp),

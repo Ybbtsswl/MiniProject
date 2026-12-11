@@ -40,7 +40,7 @@ class FinancialReportViewModel : ViewModel() {
     private var expenses by mutableStateOf<List<com.example.miniproject.data.Expense>>(emptyList())
 
     suspend fun load() {
-        incomes = IncomeRepository().getIncome(userId()).getOrThrow()
+        incomes = IncomeRepository().getIncomeOfflineAware(userId()).getOrThrow()
         expenses = ExpenseRepository().getExpenses(userId()).getOrThrow()
     }
 
@@ -181,7 +181,7 @@ class FinancialReportViewModel : ViewModel() {
     ): Result<String> {
         return try {
             val freshUserId = userId()
-            incomes = IncomeRepository().getIncome(freshUserId).getOrThrow()
+            incomes = IncomeRepository().getIncomeOfflineAware(freshUserId).getOrThrow()
             expenses = ExpenseRepository().getExpenses(freshUserId).getOrThrow()
             val report = generatedReport ?: createFinancialReport(budgets).getOrThrow()
             val start = report.startDate

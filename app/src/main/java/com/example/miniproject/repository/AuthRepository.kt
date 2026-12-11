@@ -3,6 +3,7 @@ package com.example.miniproject.repository
 import com.example.miniproject.SupabaseClient
 import com.example.miniproject.data.AuthRequest
 import com.example.miniproject.data.Profile
+import com.example.miniproject.offline.OfflineSync
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.providers.builtin.Email
@@ -23,6 +24,11 @@ class AuthRepository(
     private val supabase = SupabaseClient.instance
 
     suspend fun authenticate(request: AuthRequest): Result<AuthOutcome> {
+        if (!request.isRegister && OfflineSync.ready && !OfflineSync.isOnlineNow() &&
+            OfflineSync.verifyOfflineLogin(request.email, request.password)
+        ) {
+            return Result.success(AuthOutcome.SignedIn)
+        }
         return try {
             val normalizedEmail = request.email
                 .replace("\u00A0", "")
@@ -52,11 +58,40 @@ class AuthRepository(
                 val user = supabase.auth.currentUserOrNull()
                     ?: error("Login succeeded but no user session was returned")
 
+                // Keep the authenticated user associated with the local cache.
+                // Supabase persists this session on the device, so a previously
+                // signed-in user can reopen the app and continue offline.
+                OfflineSync.rememberUser(user.id)
+                OfflineSync.saveOfflineLogin(user.id, normalizedEmail, request.password)
+
                 // Read the profile after login so the account data is verified and available.
                 profileRepository.getById(user.id).getOrThrow()
                 Result.success(AuthOutcome.SignedIn)
             }
         } catch (error: Exception) {
+            // The network monitor can briefly report online while the actual
+            // Supabase request fails (for example, DNS is unavailable). Try
+            // the encrypted local account record before showing the network
+            // error to the user.
+            if (!request.isRegister && OfflineSync.ready &&
+                OfflineSync.verifyOfflineLogin(request.email, request.password)
+            ) {
+                return Result.success(AuthOutcome.SignedIn)
+            }
+            // Do not save or compare plaintext passwords. If Supabase has a
+            // persisted session, allow the same account to continue offline;
+            // otherwise an offline login must fail safely.
+            if (!request.isRegister && OfflineSync.ready && !OfflineSync.isOnlineNow() &&
+                supabase.auth.currentSessionOrNull() != null
+            ) {
+                val user = supabase.auth.currentUserOrNull()
+                val normalizedEmail = request.email.trim().lowercase(Locale.ROOT)
+                val cachedProfile = user?.id?.let { OfflineSync.readProfile(it) }
+                if (user != null && cachedProfile?.email?.equals(normalizedEmail, ignoreCase = true) == true) {
+                    OfflineSync.rememberUser(user.id)
+                    return Result.success(AuthOutcome.SignedIn)
+                }
+            }
             Result.failure(error)
         }
     }
@@ -160,6 +195,7 @@ class AuthRepository(
         return try {
             supabase.postgrest.rpc("delete_my_account")
             supabase.auth.signOut()
+            OfflineSync.clearOfflineLogin()
             Result.success(Unit)
         } catch (error: Exception) {
             Result.failure(error)

@@ -30,6 +30,7 @@ import com.example.miniproject.screen.auth.RegistrationOtpScreen
 import com.example.miniproject.screen.auth.ForgotPasswordScreen
 import com.example.miniproject.screen.onboarding.OnboardingRoute
 import com.example.miniproject.viewmodel.SplitBillViewModel
+import com.example.miniproject.offline.OfflineSync
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import kotlinx.coroutines.launch
@@ -213,7 +214,7 @@ fun AppNavHost(
         }
 
         composable(Screen.Dashboard.route) { dashboardEntry ->
-            val userId = supabaseClient.auth.currentUserOrNull()?.id
+            val userId = supabaseClient.auth.currentUserOrNull()?.id ?: OfflineSync.offlineUserId()
             val context = LocalContext.current
             LaunchedEffect(userId) {
                 userId?.let { BudgetNotificationScheduler.checkNow(context, it) }
@@ -225,10 +226,19 @@ fun AppNavHost(
             val scope = rememberCoroutineScope()
             val signOut: () -> Unit = {
                 scope.launch {
-                    supabaseClient.auth.signOut()
-                    SavingsInvitationNotifier.cancel(context)
-                    navController.navigate(Screen.Auth.createRoute(false)) {
-                        popUpTo(Screen.Dashboard.route) { inclusive = true }
+                    try {
+                        // Supabase may throw while offline, but logout must
+                        // still finish locally and return to the login screen.
+                        supabaseClient.auth.signOut()
+                    } catch (_: Exception) {
+                        // The remote session can be cleared when connectivity
+                        // returns; the local app session is cleared below.
+                    } finally {
+                        OfflineSync.clearOfflineLogin()
+                        SavingsInvitationNotifier.cancel(context)
+                        navController.navigate(Screen.Auth.createRoute(false)) {
+                            popUpTo(Screen.Dashboard.route) { inclusive = true }
+                        }
                     }
                 }
             }

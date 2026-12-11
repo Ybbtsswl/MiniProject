@@ -44,6 +44,7 @@ import com.example.miniproject.data.Income
 import com.example.miniproject.data.IncomeCategory
 import com.example.miniproject.notification.BudgetNotificationScheduler
 import com.example.miniproject.offline.OfflineStatus
+import com.example.miniproject.offline.OfflineSync
 import com.example.miniproject.repository.IncomeRepository
 import com.example.miniproject.receipt.ReceiptData
 import com.example.miniproject.receipt.ReceiptScanButton
@@ -216,7 +217,13 @@ fun AddTransactionScreen(
     LaunchedEffect(Unit) {
         incomeRepository.getIncomeCategories()
             .onSuccess { incomeCategories = it }
-            .onFailure { incomeCategoryError = it.message ?: "Failed to load income categories" }
+            .onFailure {
+                incomeCategoryError = if (OfflineSync.isOnlineNow()) {
+                    "Unable to load income categories. Please try again."
+                } else {
+                    "No income categories saved on this phone yet."
+                }
+            }
         isLoadingIncomeCategories = false
     }
 
@@ -502,7 +509,7 @@ fun AddTransactionScreen(
                     incomeCategories.isEmpty() -> {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
-                                incomeCategoryError ?: "No income categories found",
+                                incomeCategoryError ?: "No income categories found. Tap Add category to create one.",
                                 fontSize = 13.sp,
                                 color = MoneeMuted
                             )
@@ -891,7 +898,7 @@ fun AddTransactionScreen(
                                     )
                                     saveScope.launch {
                                         val incomeToSave = if (repeatIncome) {
-                                            incomeRepository.addRecurringIncome(
+                                            incomeRepository.addRecurringIncomeOfflineAware(
                                                 userId = userId,
                                                 categoryId = selectedIncomeCategoryId,
                                                 amount = value,
@@ -908,7 +915,7 @@ fun AddTransactionScreen(
                                         }
 
                                         incomeToSave.fold(
-                                            onSuccess = { income -> incomeRepository.addIncome(income) },
+                                            onSuccess = { income -> incomeRepository.addIncomeOfflineAware(income) },
                                             onFailure = { Result.failure<Income>(it) }
                                         )
                                             .onSuccess {

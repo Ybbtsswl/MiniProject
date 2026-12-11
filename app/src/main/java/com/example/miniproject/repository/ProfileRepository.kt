@@ -2,6 +2,7 @@ package com.example.miniproject.repository
 
 import com.example.miniproject.SupabaseClient
 import com.example.miniproject.data.Profile
+import com.example.miniproject.offline.OfflineSync
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.storage.storage
@@ -40,6 +41,8 @@ class ProfileRepository {
                     error("Avatar uploaded, but profiles.avatar_url was not saved. Check the profile row and RLS UPDATE policy.")
                 }
 
+                updatedProfile?.let { OfflineSync.cacheProfile(it) }
+
                 Result.success(publicUrl)
             } catch (error: Exception) {
                 Result.failure(error)
@@ -49,6 +52,7 @@ class ProfileRepository {
     suspend fun upsert(profile: Profile): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             supabase.from("profiles").upsert(profile)
+            OfflineSync.cacheProfile(profile)
             Result.success(Unit)
         } catch (error: Exception) {
             Result.failure(error)
@@ -70,6 +74,7 @@ class ProfileRepository {
                 select()
                 filter { eq("User_id", userId) }
             }.decodeSingle<Profile>()
+            OfflineSync.cacheProfile(updated)
             Result.success(updated)
         } catch (error: Exception) {
             Result.failure(error)
@@ -83,9 +88,23 @@ class ProfileRepository {
                     filter { eq("User_id", userId) }
                 }
                 .decodeSingleOrNull<Profile>()
+            profile?.let { OfflineSync.cacheProfile(it) }
             Result.success(profile)
         } catch (error: Exception) {
             Result.failure(error)
+        }
+    }
+
+    suspend fun getByIdOfflineAware(userId: String): Result<Profile?> {
+        if (OfflineSync.ready && !OfflineSync.isOnlineNow()) {
+            return Result.success(OfflineSync.readProfile(userId))
+        }
+        return getById(userId).recoverCatching { error ->
+            if (OfflineSync.ready && OfflineSync.isNetworkError(error)) {
+                OfflineSync.readProfile(userId)
+            } else {
+                throw error
+            }
         }
     }
 }

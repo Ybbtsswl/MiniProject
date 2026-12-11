@@ -121,7 +121,7 @@ fun DashboardScreen(
 
     // Always use the authenticated user's full_name from the profiles table.
     LaunchedEffect(userId) {
-        userName = userId?.let { ProfileRepository().getById(it).getOrNull()?.fullName }
+        userName = userId?.let { ProfileRepository().getByIdOfflineAware(it).getOrNull()?.fullName }
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
     }
@@ -136,7 +136,7 @@ fun DashboardScreen(
             } else {
                 coroutineScope {
                     val expensesJob = async { loadWithRetry { repository.getExpenses(userId) } }
-                    val incomesJob = async { loadWithRetry { incomeRepository.getIncome(userId) } }
+                    val incomesJob = async { loadWithRetry { incomeRepository.getIncomeOfflineAware(userId) } }
                     // If a load still fails, keep what is on screen instead of blanking it
                     expensesJob.await().getOrNull()?.let { expenses = it }
                     incomesJob.await().getOrNull()?.let { incomes = it }

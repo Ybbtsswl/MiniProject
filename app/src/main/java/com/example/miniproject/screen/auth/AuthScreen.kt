@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -46,6 +47,7 @@ import com.example.miniproject.screen.componentUI.ModeButton
 import com.example.miniproject.screen.componentUI.PasswordField
 import com.example.miniproject.data.AuthRequest
 import com.example.miniproject.repository.AuthOutcome
+import com.example.miniproject.offline.OfflineSync
 import com.example.miniproject.ui.theme.MoneeCream
 import com.example.miniproject.ui.theme.MoneeInk
 import com.example.miniproject.ui.theme.MoneeMuted
@@ -78,6 +80,7 @@ fun AuthScreen(
     var isLoading by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    remember { OfflineSync.init(context); true }
     val loginProtection = remember {
         context.getSharedPreferences("monee_login_protection", 0)
     }
@@ -138,6 +141,7 @@ fun AuthScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .imePadding()
+                .navigationBarsPadding()
                 .padding(horizontal = 28.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -413,6 +417,11 @@ fun AuthScreen(
             }
 
             Spacer(modifier = Modifier.height(18.dp))
+
+            if (registerMode) {
+                // Extra scroll room keeps the button reachable above the keyboard.
+                Spacer(modifier = Modifier.height(120.dp))
+            }
 
             Text(
                 text = "Your money, made smarter.",

@@ -69,7 +69,7 @@ fun AllIncomeScreen(
 
     LaunchedEffect(userId, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            incomes = repository.getIncome(userId).getOrDefault(emptyList())
+            incomes = repository.getIncomeOfflineAware(userId).getOrDefault(emptyList())
             categories = repository.getIncomeCategories().getOrDefault(emptyList())
         }
     }
@@ -222,10 +222,14 @@ fun AllIncomeScreen(
             onDelete = {
                 selectedIncome = null
                 scope.launch {
-                    repository.deleteIncome(income.incomeId, userId)
+                    repository.deleteIncomeOfflineAware(income)
                         .onSuccess {
                             incomes = incomes.filterNot { it.incomeId == income.incomeId }
-                            Toast.makeText(context, "Income deleted", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                if (income.incomeId.startsWith("local-")) "Income deleted offline" else "Income deleted",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                         .onFailure {
                             Toast.makeText(context, it.message ?: "Unable to delete income", Toast.LENGTH_LONG).show()
@@ -243,10 +247,14 @@ fun AllIncomeScreen(
             onSave = { updated ->
                 editingIncome = null
                 scope.launch {
-                    repository.updateIncome(updated)
+                    repository.updateIncomeOfflineAware(updated)
                         .onSuccess { saved ->
                             incomes = incomes.map { if (it.incomeId == saved.incomeId) saved else it }
-                            Toast.makeText(context, "Income updated", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                if (saved.incomeId.startsWith("local-")) "Income updated offline" else "Income updated",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                         .onFailure {
                             Toast.makeText(context, it.message ?: "Unable to update income", Toast.LENGTH_LONG).show()

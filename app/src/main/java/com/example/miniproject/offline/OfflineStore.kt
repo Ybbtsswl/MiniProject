@@ -3,8 +3,12 @@ package com.example.miniproject.offline
 import android.util.Log
 import com.example.miniproject.data.Category
 import com.example.miniproject.data.Expense
+import com.example.miniproject.data.Income
+import com.example.miniproject.data.IncomeCategory
+import com.example.miniproject.data.RecurringIncome
 import com.example.miniproject.data.GroupMember
 import com.example.miniproject.data.ParticipantGroup
+import com.example.miniproject.data.Profile
 import com.example.miniproject.data.SplitAllocation
 import com.example.miniproject.data.SplitBill
 import com.example.miniproject.data.SplitItem
@@ -26,8 +30,12 @@ data class PendingOp(
     val opId: String = UUID.randomUUID().toString(),
     val type: String,                    // ADD, UPDATE or DELETE
     val expense: Expense? = null,        // ADD / UPDATE: what to send
+    val income: Income? = null,          // ADD / UPDATE: what to send
+    val incomeCategory: IncomeCategory? = null,
+    val recurringIncome: RecurringIncome? = null,
     val localId: String? = null,         // ADD: the temporary id shown in the app
     val expenseId: String? = null,       // DELETE: which expense
+    val incomeId: String? = null,         // DELETE: which income
     val splitBillId: String? = null,     // DELETE of an expense that came from a split bill
     val ownerUserId: String? = null,
     val attempts: Int = 0
@@ -68,9 +76,14 @@ data class SplitBillPendingOp(
 /** Everything kept on the phone for one user. */
 @Serializable
 data class OfflineData(
+    val profile: Profile? = null,
     val expenses: List<Expense> = emptyList(),          // a copy of what the server had (server truth)
+    val incomes: List<Income> = emptyList(),            // a copy of what the server had (server truth)
+    val incomeCategories: List<IncomeCategory> = emptyList(),
+    val recurringIncomes: List<RecurringIncome> = emptyList(),
     val cachedMonths: Set<String> = emptySet(),         // months (yyyy-MM) that are complete in the copy
     val cachedAll: Boolean = false,                     // true once every expense has been downloaded
+    val cachedIncomeAll: Boolean = false,
     val categories: List<Category> = emptyList(),
     val pending: List<PendingOp> = emptyList(),          // changes waiting to be sent
     val splitBills: List<SplitBill> = emptyList(),      // server copy of split bills
@@ -92,6 +105,22 @@ internal fun applyPending(list: List<Expense>, pending: List<PendingOp>): List<E
                 out = out.map { if (it.expenseId == e.expenseId) e else it }
             }
             OfflineSync.OP_DELETE -> out = out.filterNot { it.expenseId == op.expenseId }
+        }
+    }
+    return out
+}
+
+internal fun applyPendingIncome(list: List<Income>, pending: List<PendingOp>): List<Income> {
+    var out = list
+    for (op in pending) {
+        when (op.type) {
+            OfflineSync.OP_ADD -> op.income?.let { income ->
+                out = out + income.copy(incomeId = op.localId ?: income.incomeId)
+            }
+            OfflineSync.OP_UPDATE -> op.income?.let { income ->
+                out = out.map { if (it.incomeId == income.incomeId) income else it }
+            }
+            OfflineSync.OP_DELETE -> out = out.filterNot { it.incomeId == op.incomeId }
         }
     }
     return out

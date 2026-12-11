@@ -46,8 +46,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.miniproject.data.Profile
+import com.example.miniproject.SupabaseClient
 import com.example.miniproject.repository.ProfileRepository
 import com.example.miniproject.repository.AuthRepository
+import com.example.miniproject.offline.OfflineSync
 import com.example.miniproject.ui.theme.MiniProjectTheme
 import com.example.miniproject.ui.theme.LocalThemeController
 import com.example.miniproject.ui.theme.ThemeMode
@@ -56,6 +58,7 @@ import com.example.miniproject.ui.theme.moneeBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import io.github.jan.supabase.auth.auth
 import java.io.ByteArrayOutputStream
 import java.net.URL
 import java.time.LocalDate
@@ -84,18 +87,37 @@ fun ProfileScreen(
     var showImagePicker by remember { mutableStateOf(false) }
     var isUploadingAvatar by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    remember { OfflineSync.init(context); true }
     val scope = rememberCoroutineScope()
     val repository = remember { ProfileRepository() }
 
     if (userId != null) {
         LaunchedEffect(userId) {
-            repository.getById(userId).getOrNull()?.let { loadedProfile ->
+            repository.getByIdOfflineAware(userId).getOrNull()?.let { loadedProfile ->
                 profile = loadedProfile
                 avatarUrl = loadedProfile.avatarUrl
                 darkMode = loadedProfile.darkMode
             }
+            // If the profile row has not been cached yet, use the persisted
+            // Supabase session metadata instead of showing demo account data.
+            if (profile == null) {
+                val authUser = SupabaseClient.instance.auth.currentUserOrNull()
+                val metadataName = authUser?.userMetadata?.get("full_name")
+                    ?.toString()?.trim('"')
+                    ?.takeIf { it.isNotBlank() }
+                val email = authUser?.email.orEmpty()
+                if (metadataName != null || email.isNotBlank()) {
+                    profile = Profile(
+                        id = userId,
+                        fullName = metadataName ?: email.substringBefore('@'),
+                        email = email
+                    )
+                    OfflineSync.cacheProfile(profile!!)
+                }
+            }
+            OfflineSync.readAvatarPath(userId)?.let { avatarUrl = it }
             val month = LocalDate.now().toString().substring(0, 7)
-            val incomes = com.example.miniproject.repository.IncomeRepository().getIncome(userId).getOrNull().orEmpty()
+            val incomes = com.example.miniproject.repository.IncomeRepository().getIncomeOfflineAware(userId).getOrNull().orEmpty()
             val expenses = com.example.miniproject.repository.ExpenseRepository().getExpenses(userId).getOrNull().orEmpty()
             val monthlyIncome = incomes.filter { it.incomeDate.startsWith(month) }.sumOf { it.amount }
             val monthlyExpenses = expenses.filter { it.date.startsWith(month) }.sumOf { it.amount }
@@ -112,12 +134,14 @@ fun ProfileScreen(
         if (previewUrl != null) avatarUrl = previewUrl
         scope.launch {
             isUploadingAvatar = true
+            val localAvatarPath = OfflineSync.cacheAvatar(currentUserId, bytes, extension)
+            avatarUrl = localAvatarPath
             repository.uploadAvatar(currentUserId, bytes, extension)
                 .onSuccess { url ->
                     // Keep the local preview even if the profile query returned
                     // no row, then refresh the image URL to avoid displaying a stale bitmap.
                     profile = profile?.copy(avatarUrl = url)
-                    avatarUrl = "$url?avatarVersion=${System.currentTimeMillis()}"
+                    avatarUrl = localAvatarPath
                     Toast.makeText(context, "Profile picture updated", Toast.LENGTH_SHORT).show()
                 }
                 .onFailure { error ->
@@ -176,8 +200,8 @@ fun ProfileScreen(
         "help" -> HelpSupportScreen(userId = userId, onBack = { page = "main" })
         "about" -> AboutMoneeScreen(onBack = { page = "main" })
         else -> ProfileContent(
-            name = profile?.fullName?.ifBlank { null } ?: "Alex Morgan",
-            email = profile?.email?.ifBlank { null } ?: "alex.morgan@gmail.com",
+            name = profile?.fullName?.ifBlank { null } ?: "User",
+            email = profile?.email?.ifBlank { null } ?: "",
             userId = userId,
             avatarUrl = avatarUrl,
             safeToSpendAmount = safeToSpendAmount,
@@ -358,6 +382,8 @@ internal fun ProfileAvatarImage(imageUrl: String, modifier: Modifier = Modifier)
                             context.contentResolver.openInputStream(Uri.parse(imageUrl)).use {
                                 BitmapFactory.decodeStream(it)
                             }
+                        } else if (imageUrl.startsWith("/")) {
+                            BitmapFactory.decodeFile(imageUrl)
                         } else {
                             URL(imageUrl).openStream().use { BitmapFactory.decodeStream(it) }
                         }

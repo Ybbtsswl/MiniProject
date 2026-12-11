@@ -4,8 +4,11 @@ import com.example.miniproject.SupabaseClient
 import com.example.miniproject.data.Income
 import com.example.miniproject.data.IncomeCategory
 import com.example.miniproject.data.RecurringIncome
+import com.example.miniproject.offline.OfflineSync
+import com.example.miniproject.offline.OfflineUnavailableException
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.auth.auth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -97,15 +100,48 @@ class IncomeRepository {
         }
     }
 
+    suspend fun addRecurringIncomeOfflineAware(
+        userId: String,
+        categoryId: String?,
+        amount: Double,
+        startDate: String,
+        frequency: String
+    ): Result<RecurringIncome> {
+        if (OfflineSync.ready && !OfflineSync.isOnlineNow()) {
+            return Result.success(
+                OfflineSync.queueRecurringIncome(
+                    RecurringIncome(
+                        userId = userId,
+                        categoryId = categoryId,
+                        amount = amount,
+                        startDate = startDate,
+                        nextDate = startDate,
+                        frequency = frequency,
+                        isActive = true
+                    )
+                )
+            )
+        }
+        return addRecurringIncome(userId, categoryId, amount, startDate, frequency)
+    }
+
     suspend fun getIncomeCategories(): Result<List<IncomeCategory>> =
         withContext(Dispatchers.IO) {
+            val cachedUserId = supabase.auth.currentUserOrNull()?.id
+            if (OfflineSync.ready && !OfflineSync.isOnlineNow() && cachedUserId != null) {
+                return@withContext Result.success(OfflineSync.readIncomeCategories(cachedUserId).orEmpty())
+            }
             try {
                 val result = supabase.from(incomeCategoryTable)
                     .select { order("income_category_id", Order.ASCENDING) }
                     .decodeList<IncomeCategory>()
+                cachedUserId?.let { OfflineSync.cacheIncomeCategories(it, result) }
                 Result.success(result)
             } catch (error: Exception) {
-                Result.failure(error)
+                if (cachedUserId != null && OfflineSync.isNetworkError(error)) {
+                    OfflineSync.markReachable(false)
+                    Result.success(OfflineSync.readIncomeCategories(cachedUserId).orEmpty())
+                } else Result.failure(error)
             }
         }
 
@@ -114,6 +150,15 @@ class IncomeRepository {
         name: String,
         icon: String,
     ): Result<IncomeCategory> = withContext(Dispatchers.IO) {
+        if (OfflineSync.ready && !OfflineSync.isOnlineNow()) {
+            val existing = OfflineSync.readIncomeCategories(userId).orEmpty()
+            if (existing.any { it.name.equals(name.trim(), ignoreCase = true) }) {
+                return@withContext Result.failure(IllegalArgumentException("This category already exists."))
+            }
+            return@withContext Result.success(
+                OfflineSync.queueIncomeCategory(IncomeCategory(userId = userId, name = name.trim(), icon = icon))
+            )
+        }
         try {
             val existing = supabase.from(incomeCategoryTable)
                 .select()
@@ -136,14 +181,21 @@ class IncomeRepository {
             val saved = supabase.from(incomeCategoryTable)
                 .insert(payload) { select() }
                 .decodeSingle<IncomeCategory>()
+            OfflineSync.cacheIncomeCategories(userId, getIncomeCategories().getOrNull().orEmpty())
             Result.success(saved)
         } catch (error: Exception) {
-            Result.failure(error)
+            if (OfflineSync.isNetworkError(error)) {
+                val existing = OfflineSync.readIncomeCategories(userId).orEmpty()
+                Result.success(OfflineSync.queueIncomeCategory(IncomeCategory(userId = userId, name = name.trim(), icon = icon)))
+            } else Result.failure(error)
         }
     }
 
     suspend fun getActiveRecurringIncome(userId: String): Result<List<RecurringIncome>> =
         withContext(Dispatchers.IO) {
+            if (OfflineSync.ready && !OfflineSync.isOnlineNow()) {
+                return@withContext Result.success(OfflineSync.readRecurringIncomes(userId))
+            }
             try {
                 val result = supabase.from(recurringIncomeTable)
                     .select {
@@ -153,14 +205,21 @@ class IncomeRepository {
                         }
                     }
                     .decodeList<RecurringIncome>()
+                OfflineSync.cacheRecurringIncomes(userId, result)
                 Result.success(result)
             } catch (error: Exception) {
-                Result.failure(error)
+                if (OfflineSync.isNetworkError(error)) Result.success(OfflineSync.readRecurringIncomes(userId))
+                else Result.failure(error)
             }
         }
 
     suspend fun stopRecurringIncome(recurringIncomeId: String, userId: String): Result<Unit> =
         withContext(Dispatchers.IO) {
+            val cached = OfflineSync.readRecurringIncomes(userId).firstOrNull { it.recurringIncomeId == recurringIncomeId }
+            if (OfflineSync.ready && !OfflineSync.isOnlineNow() && cached != null) {
+                OfflineSync.queueStopRecurringIncome(cached)
+                return@withContext Result.success(Unit)
+            }
             try {
                 val payload = buildJsonObject { put("is_active", false) }
                 supabase.from(recurringIncomeTable).update(payload) {
@@ -169,9 +228,13 @@ class IncomeRepository {
                         eq("user_id", userId)
                     }
                 }
+                OfflineSync.cacheRecurringIncomes(userId, OfflineSync.readRecurringIncomes(userId).filterNot { it.recurringIncomeId == recurringIncomeId })
                 Result.success(Unit)
             } catch (error: Exception) {
-                Result.failure(error)
+                if (cached != null && OfflineSync.isNetworkError(error)) {
+                    OfflineSync.queueStopRecurringIncome(cached)
+                    Result.success(Unit)
+                } else Result.failure(error)
             }
         }
 
@@ -251,4 +314,88 @@ class IncomeRepository {
                 Result.failure(error)
             }
         }
+
+    /** Loads the local income copy while offline and refreshes it from Supabase when online. */
+    suspend fun getIncomeOfflineAware(userId: String): Result<List<Income>> {
+        if (OfflineSync.ready && !OfflineSync.isOnlineNow()) {
+            return OfflineSync.readIncome(userId)?.let { Result.success(it) }
+                ?: Result.failure(OfflineUnavailableException("No income records are available offline yet."))
+        }
+
+        val result = getIncome(userId)
+        return when {
+            result.isSuccess -> {
+                val list = result.getOrThrow()
+                if (OfflineSync.ready) {
+                    OfflineSync.markReachable(true)
+                    OfflineSync.cacheAllIncome(userId, list)
+                    Result.success(OfflineSync.readIncome(userId) ?: list)
+                } else result
+            }
+            OfflineSync.ready && OfflineSync.isNetworkError(result.exceptionOrNull()) -> {
+                OfflineSync.markReachable(false)
+                OfflineSync.readIncome(userId)?.let { Result.success(it) }
+                    ?: Result.failure(OfflineUnavailableException("No income records are available offline yet."))
+            }
+            else -> result
+        }
+    }
+
+    suspend fun addIncomeOfflineAware(income: Income): Result<Income> {
+        if (OfflineSync.ready && !OfflineSync.isOnlineNow()) {
+            return Result.success(OfflineSync.queueIncomeAdd(income))
+        }
+        val result = addIncome(income)
+        return when {
+            result.isSuccess -> {
+                if (OfflineSync.ready) OfflineSync.markReachable(true)
+                result
+            }
+            OfflineSync.ready && OfflineSync.isNetworkError(result.exceptionOrNull()) -> {
+                OfflineSync.markReachable(false)
+                Result.success(OfflineSync.queueIncomeAdd(income))
+            }
+            else -> result
+        }
+    }
+
+    suspend fun updateIncomeOfflineAware(income: Income): Result<Income> {
+        if (OfflineSync.ready && (income.incomeId.startsWith(OfflineSync.LOCAL_PREFIX) || !OfflineSync.isOnlineNow())) {
+            OfflineSync.queueIncomeUpdate(income)
+            return Result.success(income)
+        }
+        val result = updateIncome(income)
+        return when {
+            result.isSuccess -> {
+                if (OfflineSync.ready) OfflineSync.markReachable(true)
+                result
+            }
+            OfflineSync.ready && OfflineSync.isNetworkError(result.exceptionOrNull()) -> {
+                OfflineSync.markReachable(false)
+                OfflineSync.queueIncomeUpdate(income)
+                Result.success(income)
+            }
+            else -> result
+        }
+    }
+
+    suspend fun deleteIncomeOfflineAware(income: Income): Result<Unit> {
+        if (OfflineSync.ready && (income.incomeId.startsWith(OfflineSync.LOCAL_PREFIX) || !OfflineSync.isOnlineNow())) {
+            OfflineSync.queueIncomeDelete(income)
+            return Result.success(Unit)
+        }
+        val result = deleteIncome(income.incomeId, income.userId)
+        return when {
+            result.isSuccess -> {
+                if (OfflineSync.ready) OfflineSync.markReachable(true)
+                result
+            }
+            OfflineSync.ready && OfflineSync.isNetworkError(result.exceptionOrNull()) -> {
+                OfflineSync.markReachable(false)
+                OfflineSync.queueIncomeDelete(income)
+                Result.success(Unit)
+            }
+            else -> result
+        }
+    }
 }
