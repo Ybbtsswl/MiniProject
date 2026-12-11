@@ -26,7 +26,9 @@ class FinancialReportViewModel : ViewModel() {
     private val initialMonth = YearMonth.now()
 
     private fun userId() =
-        requireNotNull(SupabaseClient.instance.auth.currentUserOrNull()?.id) { "Please sign in." }
+        SupabaseClient.instance.auth.currentUserOrNull()?.id
+            ?: OfflineSync.offlineUserId()
+            ?: error("Please sign in.")
 
     val currentUserId
         get() = userId()
@@ -45,8 +47,26 @@ class FinancialReportViewModel : ViewModel() {
     private fun offlineNow(): Boolean = OfflineSync.ready && !OfflineSync.isOnlineNow()
 
     suspend fun load() {
-        incomes = IncomeRepository().getIncomeOfflineAware(userId()).getOrDefault(emptyList())
-        expenses = ExpenseRepository().getExpensesOfflineAware(userId()).getOrDefault(emptyList())
+        val uid = userId()
+        if (!offlineNow()) syncPendingReports(uid)
+        incomes = IncomeRepository().getIncomeOfflineAware(uid).getOrDefault(emptyList())
+        expenses = ExpenseRepository().getExpensesOfflineAware(uid).getOrDefault(emptyList())
+    }
+
+    private suspend fun syncPendingReports(uid: String) {
+        for (pending in OfflineSync.readPendingFinancialReports(uid)) {
+            val result = repository.createReport(
+                uid,
+                pending.reportType,
+                pending.startDate,
+                pending.endDate,
+            )
+            if (result.isSuccess) {
+                OfflineSync.clearPendingFinancialReport(uid, pending.reportId)
+            } else {
+                return
+            }
+        }
     }
 
     fun updateMonthSelection(value: String) {

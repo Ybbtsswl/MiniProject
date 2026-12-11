@@ -9,6 +9,7 @@ import com.example.miniproject.data.Profile
 import com.example.miniproject.data.SavingGoal as GoalRecord
 import com.example.miniproject.repository.*
 import com.example.miniproject.offline.OfflineSync
+import com.example.miniproject.offline.CachedSavingGroup
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
 import java.time.LocalDate
@@ -21,7 +22,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private fun userId(): String =
-    requireNotNull(SupabaseClient.instance.auth.currentUserOrNull()?.id) { "Please sign in." }
+    SupabaseClient.instance.auth.currentUserOrNull()?.id
+        ?: OfflineSync.offlineUserId()
+        ?: error("Please sign in.")
 
 private fun metadata(value: String): JSONObject =
     runCatching { JSONObject(value) }.getOrDefault(JSONObject())
@@ -73,6 +76,7 @@ class BudgetViewModel : ViewModel() {
 
     suspend fun load() {
         val uid = userId()
+        if (!offlineNow()) syncPendingBudgets(uid)
         val cached = OfflineSync.readBudgets(uid)
         if (offlineNow()) {
             records = cached.orEmpty()
@@ -95,6 +99,17 @@ class BudgetViewModel : ViewModel() {
                 records = cached.orEmpty()
                 rebuildBudgets(uid)
             } else throw error
+        }
+    }
+
+    private suspend fun syncPendingBudgets(uid: String) {
+        for (pending in OfflineSync.readPendingBudgets(uid)) {
+            val result = if (pending.budgetId.startsWith("local-")) {
+                repository.createBudget(pending.copy(budgetId = ""))
+            } else {
+                repository.updateBudget(pending)
+            }
+            if (result.isSuccess) OfflineSync.clearPendingBudget(uid, pending.budgetId) else return
         }
     }
 
@@ -309,12 +324,33 @@ class SavingsViewModel : ViewModel() {
 
     suspend fun load() {
         val uid = userId()
+        if (!offlineNow()) syncPendingSavingGoals(uid)
         val cached = OfflineSync.readSavingGoals(uid)
         if (offlineNow()) {
             records = cached.orEmpty()
             savingsGoals = mapSavingGoals(records)
             registeredUsers = emptyList()
-            groupChallenges = emptyList()
+            val localGroups = OfflineSync.readLocalSavingGroups(uid)
+            groupChallenges = localGroups.map { group ->
+                GroupChallenge(
+                    id = group.id,
+                    name = group.name,
+                    owner = currentUserName.ifBlank { "You" },
+                    ownerId = uid,
+                    target = group.target,
+                    startDate = group.startDate,
+                    deadline = group.deadline,
+                    members = listOf(
+                        GroupMemberProgress(
+                            name = currentUserName.ifBlank { "You" },
+                            goal = "Shared goal",
+                            saved = group.saved,
+                            targetShare = group.target,
+                            isMe = true,
+                        )
+                    ),
+                )
+            }
             pendingInvitations = emptyList()
             return
         }
@@ -350,7 +386,33 @@ class SavingsViewModel : ViewModel() {
             throw error
         }
 
+        syncLocalSavingGroups(uid)
         loadSharedSavings()
+    }
+
+    private suspend fun syncPendingSavingGoals(uid: String) {
+        for (pending in OfflineSync.readPendingSavingGoals(uid)) {
+            val result = if (pending.goalId.startsWith("local-")) {
+                repository.createGoal(pending.copy(goalId = UUID.randomUUID().toString()))
+            } else {
+                repository.forceUpdateGoal(pending)
+            }
+            if (result.isSuccess) OfflineSync.clearPendingSavingGoal(uid, pending.goalId) else return
+        }
+    }
+
+    private suspend fun syncLocalSavingGroups(uid: String) {
+        val localGroups = OfflineSync.readLocalSavingGroups(uid)
+        for (local in localGroups) {
+            val created = groupRepository
+                .createGroup(local.name, local.target, local.startDate, local.deadline)
+                .getOrNull() ?: return
+            if (local.saved > 0.0) {
+                groupRepository.contribute(created.groupId, uid, local.saved)
+                    .getOrElse { return }
+            }
+            OfflineSync.removeLocalSavingGroup(uid, local.id)
+        }
     }
 
     private suspend fun loadSharedSavings() {
@@ -589,6 +651,35 @@ class SavingsViewModel : ViewModel() {
             require(!LocalDate.parse(start).isAfter(LocalDate.parse(end))) {
                 "The deadline must be on or after the start date."
             }
+            if (offlineNow()) {
+                val localId = "local-${UUID.randomUUID()}"
+                groupChallenges =
+                    groupChallenges +
+                        GroupChallenge(
+                            id = localId,
+                            name = name.trim(),
+                            owner = currentUserName.ifBlank { "You" },
+                            ownerId = userId(),
+                            target = target,
+                            startDate = start,
+                            deadline = end,
+                            members =
+                                listOf(
+                                    GroupMemberProgress(
+                                        name = currentUserName.ifBlank { "You" },
+                                        goal = "Shared goal",
+                                        saved = 0.0,
+                                        targetShare = target,
+                                        isMe = true,
+                                    )
+                                ),
+                        )
+                OfflineSync.cacheLocalSavingGroup(
+                    userId(),
+                    CachedSavingGroup(localId, name.trim(), userId(), target, start, end, 0.0),
+                )
+                return@runCatching "Group challenge saved locally. It will sync when you are online."
+            }
             groupRepository.createGroup(name.trim(), target, start, end).getOrThrow()
             load()
             "Group challenge created."
@@ -598,6 +689,9 @@ class SavingsViewModel : ViewModel() {
     suspend fun inviteFriendToChallenge(id: String, user: RegisteredUser): Result<String> =
         lock.withLock {
             runCatching {
+                require(!offlineNow()) {
+                    "No internet. You cannot invite other users until you are online."
+                }
                 require(groupChallenges.any { it.id == id && it.ownerId == userId() }) {
                     "Only the group owner can invite members."
                 }
@@ -612,6 +706,25 @@ class SavingsViewModel : ViewModel() {
         lock.withLock {
             runCatching {
                 require(amount.isFinite() && amount > 0) { "Enter a positive amount." }
+                if (offlineNow()) {
+                    val uid = userId()
+                    val localGroup = OfflineSync.readLocalSavingGroups(uid).firstOrNull { it.id == id }
+                    if (localGroup != null) {
+                        OfflineSync.cacheLocalSavingGroup(
+                            uid,
+                            localGroup.copy(saved = localGroup.saved + amount),
+                        )
+                        groupChallenges = groupChallenges.map { group ->
+                            if (group.id != id) group
+                            else group.copy(
+                                members = group.members.map { member ->
+                                    if (member.isMe) member.copy(saved = member.saved + amount) else member
+                                }
+                            )
+                        }
+                        return@runCatching "Contribution saved on your phone. It will sync when you are online."
+                    }
+                }
                 groupRepository.contribute(id, userId(), amount).getOrThrow()
                 load()
                 groupChallenges.firstOrNull { it.id == id }?.successMessage

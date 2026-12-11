@@ -175,6 +175,7 @@ fun SavingsManagementScreen(
     var showCreateChallengeDialog by remember { mutableStateOf(false) }
     var inviteChallengeId by remember { mutableStateOf<String?>(null) }
     var groupContribChallengeId by remember { mutableStateOf<String?>(null) }
+    var groupInviteError by remember { mutableStateOf<String?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -343,7 +344,7 @@ fun SavingsManagementScreen(
                     )
                         if (isOffline && vm.savingsGoals.isEmpty()) {
                             Text(
-                                "No internet. This data isn't saved on your phone, so it can't be shown. Connect to the internet to see it.",
+                                "No internet. This data will be saved on your phone. It will sync when you're online.",
                                 color = MoneeColors.DangerRed,
                                 fontSize = 12.sp,
                                 textAlign = TextAlign.Center,
@@ -366,11 +367,16 @@ fun SavingsManagementScreen(
             if (selectedCh != null) {
                 GroupChallengeDetailContent(
                     challenge = selectedCh,
+                    inviteError = groupInviteError,
                     onBack = { vm.selectedChallengeId = null },
                     onInvite = {
-                        if (selectedCh.ownerId == vm.currentUserId) {
+                        if (isOffline) {
+                            groupInviteError = "No internet. You cannot invite other users until you are online."
+                        } else if (selectedCh.ownerId == vm.currentUserId) {
+                            groupInviteError = null
                             inviteChallengeId = selectedCh.id
                         } else {
+                            groupInviteError = null
                             showMessage("Only the group owner can invite members.")
                         }
                     },
@@ -491,6 +497,18 @@ fun SavingsManagementScreen(
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
+                        }
+                    }
+
+                    if (isOffline && vm.groupChallenges.isEmpty()) {
+                        item {
+                            Text(
+                                "No internet. This data will be saved on your phone. It will sync when you're online.",
+                                color = MoneeColors.DangerRed,
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
 
@@ -697,6 +715,7 @@ fun SavingsManagementScreen(
         if (liveCh != null) {
             GroupContributionDialog(
                 challengeName = liveCh.name,
+                isOffline = isOffline,
                 onDismiss = { groupContribChallengeId = null },
                 onSubmit = { amt ->
                     scope.launch {
@@ -884,6 +903,7 @@ fun SavingsGoalCard(
 @Composable
 fun GroupChallengeDetailContent(
     challenge: GroupChallenge,
+    inviteError: String? = null,
     onBack: () -> Unit,
     onInvite: () -> Unit,
     onContribute: () -> Unit,
@@ -1055,6 +1075,18 @@ fun GroupChallengeDetailContent(
                     Spacer(Modifier.width(6.dp))
                     Text("Contribute", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
+            }
+        }
+
+        inviteError?.let { message ->
+            item {
+                Text(
+                    text = message,
+                    color = MoneeColors.DangerRed,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 
@@ -1656,7 +1688,7 @@ fun SavingsGoalDetailsDialog(
                             }
                             if (isOffline) {
                                 Text(
-                                    "No internet. This data isn't saved on your phone, so it can't be shown. Connect to the internet to see it.",
+                                    "No internet. This data will be saved on your phone. It will sync when you're online.",
                                     color = Color(0xFFE53935),
                                     fontSize = 12.sp,
                                     textAlign = TextAlign.Center,
@@ -1920,6 +1952,7 @@ fun InviteFriendsDialog(
 @Composable
 fun GroupContributionDialog(
     challengeName: String,
+    isOffline: Boolean = false,
     onDismiss: () -> Unit,
     onSubmit: (Double) -> Unit,
 ) {
@@ -1958,6 +1991,15 @@ fun GroupContributionDialog(
                     ) {
                         Text("Contribute", fontWeight = FontWeight.Bold)
                     }
+                }
+                if (isOffline) {
+                    Text(
+                        "No internet. This data is saved on your phone. It will sync when you're online.",
+                        color = Color(0xFFE53935),
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }

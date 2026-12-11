@@ -354,7 +354,7 @@ fun BudgetManagementScreen(
                             )
                             if (isOffline) {
                                 Text(
-                                    "No internet. This data isn't saved on your phone, so it can't be shown. Connect to the internet to see it.",
+                                    "No internet. This data will be saved on your phone. It will sync when you're online.",
                                     color = MoneeColors.DangerRed,
                                     fontSize = 12.sp,
                                     textAlign = TextAlign.Center,
@@ -971,26 +971,18 @@ fun BudgetFormDialog(
                         readOnly = true,
                         label = { Text("Spending Category *") },
                         trailingIcon = {
-                            IconButton(onClick = { if (!isOffline) catExpanded = true }) {
+                            IconButton(onClick = { catExpanded = true }) {
                                 Icon(Icons.Default.KeyboardArrowDown, contentDescription = null)
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().clickable(enabled = !isOffline) { catExpanded = true },
+                        modifier = Modifier.fillMaxWidth().clickable { catExpanded = true },
                     )
-                    if (isOffline) {
-                        Text(
-                            "No internet. Category selection is unavailable offline.",
-                            color = MoneeColors.DangerRed,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(start = 16.dp, top = 56.dp),
-                        )
-                    }
                     categoryError?.let { message ->
                         Text(
                             message,
                             color = MoneeColors.DangerRed,
                             fontSize = 12.sp,
-                            modifier = Modifier.padding(start = 16.dp, top = if (isOffline) 76.dp else 56.dp),
+                            modifier = Modifier.padding(start = 16.dp, top = 56.dp),
                         )
                     }
                     DropdownMenu(
@@ -1366,7 +1358,7 @@ fun BudgetDetailsDialog(
                         }
                         if (isOffline) {
                             Text(
-                                "No internet. This data isn't saved on your phone, so it can't be shown. Connect to the internet to see it.",
+                                "No internet. This data will be saved on your phone. It will sync when you're online.",
                                 color = MoneeColors.DangerRed,
                                 fontSize = 12.sp,
                                 textAlign = TextAlign.Center,

@@ -78,6 +78,27 @@ class SavingGoalRepository {
         return if (previous == null) createGoal(goal) else updateGoal(goal, previous)
     }
 
+    /** Used by the offline queue after reconnecting; it updates by owner and id. */
+    suspend fun forceUpdateGoal(goal: SavingGoal): Result<SavingGoal> =
+        withContext(Dispatchers.IO) {
+            try {
+                val saved =
+                    supabase
+                        .from(table)
+                        .update(goalPayload(goal)) {
+                            select()
+                            filter {
+                                eq("goal_id", goal.goalId)
+                                eq("user_id", goal.userId)
+                            }
+                        }
+                        .decodeSingle<SavingGoal>()
+                Result.success(saved)
+            } catch (error: Exception) {
+                Result.failure(error)
+            }
+        }
+
     private fun goalPayload(goal: SavingGoal) = buildJsonObject {
         put("goal_id", goal.goalId)
         put("user_id", goal.userId)
