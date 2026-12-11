@@ -24,9 +24,9 @@ val tertiaryLight = MoneeInputBg
 val onTertiaryLight = MoneeTextDark
 val outlineLight = MoneeDivider
 
-val primaryDark = Color(0xFFFFD94D)
+val primaryDark = Color(0xFF60542C)
 val onPrimaryDark = MoneeTextDark
-val secondaryDark = Color(0xFFE5D280)
+val secondaryDark = Color(0xFF9D915C)
 val onSecondaryDark = MoneeTextDark
 val backgroundDark = Color(0xFF1A1A1A)
 val onBackgroundDark = Color(0xFFF0F0F0)

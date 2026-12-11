@@ -382,6 +382,7 @@ private fun PeriodDatePicker(
     ) {
         DatePicker(
             state = state,
+            showModeToggle = false,   // no pen icon: switching modes made the calendar shake
             colors = DatePickerDefaults.colors(
                 // Header / Top bar
                 titleContentColor = MoneeInk,

@@ -168,7 +168,7 @@ fun ExpenseScreen(
                                 val prev = LocalDate.parse("$selectedMonth-01").minusMonths(1)
                                 selectedMonth = prev.format(DateTimeFormatter.ofPattern("yyyy-MM"))
                             },
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowLeft,
@@ -177,13 +177,22 @@ fun ExpenseScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                         }
-                        Text(
-                            text = displayMonth,
-                            fontSize = 14.sp,
-                            color = MoneeInk,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.clickable { showMonthPicker = true }
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = displayMonth,
+                                fontSize = 14.sp,
+                                color = MoneeInk,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { showMonthPicker = true }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            InfoTip(
+                                title = "Month",
+                                message = "Tap the month to pick another one."
+                            )
+                        }
                         // no going past the current month
                         val canGoNext = YearMonth.parse(selectedMonth).isBefore(YearMonth.now())
                         IconButton(
@@ -192,7 +201,7 @@ fun ExpenseScreen(
                                 selectedMonth = next.format(DateTimeFormatter.ofPattern("yyyy-MM"))
                             },
                             enabled = canGoNext,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowRight,
@@ -286,7 +295,7 @@ fun ExpenseScreen(
                 }
                 else -> {
                     Text(
-                        text = "Summary by category",
+                        text = if (expenses.map { it.category }.distinct().size > 3) "Top 3 categories" else "Summary by category",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MoneeInk
@@ -311,12 +320,18 @@ fun ExpenseScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Expense History",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MoneeInk
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Expense History",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MoneeInk
+                            )
+                            InfoTip(
+                                title = "Expense History",
+                                message = "Tap an expense to view, edit or delete it."
+                            )
+                        }
                         Text(
                             text = "See all",
                             fontSize = 13.sp,
@@ -606,6 +621,7 @@ fun EditExpenseDialog(
     onSave: (Expense) -> Unit
 ) {
     var amount by remember { mutableStateOf(expense.amount.toString()) }
+    var amountError by remember { mutableStateOf<String?>(null) }
     var description by remember { mutableStateOf(expense.description ?: "") }
     var descriptionError by remember { mutableStateOf(false) }
     var selectedCategoryId by remember { mutableStateOf(expense.categoryId) }
@@ -679,7 +695,16 @@ fun EditExpenseDialog(
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = amount,
-                        onValueChange = { amount = it },
+                        onValueChange = {
+                            if (it.count { c -> c.isDigit() } > 12) {
+                                amountError = "Amount cannot exceed 12 digits"   // typing past 12 is blocked
+                            } else {
+                                amount = it
+                                amountError = null
+                            }
+                        },
+                        isError = amountError != null,
+                        supportingText = amountError?.let { msg -> { Text(msg) } },
                         placeholder = { Text("0.00") },
                         leadingIcon = { Text("RM", fontWeight = FontWeight.SemiBold) },
                         keyboardOptions = KeyboardOptions(
@@ -869,6 +894,7 @@ fun EditExpenseDialog(
         ) {
             DatePicker(
                 state = pickerState,
+                showModeToggle = false,   // no pen icon: switching modes made the calendar shake
                 colors = DatePickerDefaults.colors(
                     // Header / Top bar
                     titleContentColor = MoneeInk,
