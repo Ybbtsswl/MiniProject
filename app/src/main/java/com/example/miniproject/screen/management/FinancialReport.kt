@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
@@ -164,6 +165,7 @@ fun AnalyticsReportsScreen(
     var pdfExportedBanner by remember { mutableStateOf<String?>(null) }
     var startDateError by remember { mutableStateOf<String?>(null) }
     var endDateError by remember { mutableStateOf<String?>(null) }
+    var showTrendFullscreen by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -415,12 +417,30 @@ fun AnalyticsReportsScreen(
                     border = BorderStroke(1.dp, MoneeColors.Slate100),
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
-                        Text(
-                            "Spending & Savings Trends Over Time",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MoneeColors.InkDark,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                            "Spending & Savings by Date",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MoneeColors.InkDark,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = { showTrendFullscreen = true },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Fullscreen,
+                                    contentDescription = "View chart fullscreen",
+                                    tint = MoneeColors.Slate500,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
                         Spacer(Modifier.height(12.dp))
                         ComposeTrendLineChart(
                             labels = data.trendLabels,
@@ -596,6 +616,46 @@ fun AnalyticsReportsScreen(
                     }
                 },
             )
+        }
+    }
+
+    if (showTrendFullscreen) {
+        Dialog(onDismissRequest = { showTrendFullscreen = false }) {
+            Surface(
+                color = MoneeColors.CardWhite,
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.78f),
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            "Spending & Savings by Date",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MoneeColors.InkDark,
+                        )
+                        IconButton(onClick = { showTrendFullscreen = false }) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Close fullscreen chart",
+                            )
+                        }
+                    }
+                    ComposeTrendLineChart(
+                        labels = data.trendLabels,
+                        expenses = data.trendExpense,
+                        savings = data.trendSavings,
+                        chartHeight = 300.dp,
+                    )
+                }
+            }
         }
     }
 }
@@ -1160,49 +1220,49 @@ fun ComposeBarChart(labels: List<String>, income: List<Double>, expenses: List<D
 }
 
 @Composable
-fun ComposeTrendLineChart(labels: List<String>, expenses: List<Double>, savings: List<Double>) {
+fun ComposeTrendLineChart(
+    labels: List<String>,
+    expenses: List<Double>,
+    savings: List<Double>,
+    chartHeight: androidx.compose.ui.unit.Dp = 140.dp,
+) {
     val maxVal = max(expenses.maxOrNull() ?: 1.0, savings.maxOrNull() ?: 1.0).coerceAtLeast(1.0)
+    val count = maxOf(labels.size, 1)
     Column {
-        Canvas(modifier = Modifier.fillMaxWidth().height(140.dp)) {
-            val count = labels.size.coerceAtLeast(2)
-            val stepX = size.width / (count - 1)
+        Canvas(modifier = Modifier.fillMaxWidth().height(chartHeight)) {
+            val chartBottom = size.height - 10.dp.toPx()
+            val chartTop = 8.dp.toPx()
+            val slotWidth = size.width / count
+            val barWidth = (slotWidth * 0.25f).coerceAtLeast(6.dp.toPx())
 
-            fun buildPath(values: List<Double>): Path =
-                Path().apply {
-                    values.forEachIndexed { idx, v ->
-                        val x = idx * stepX
-                        val y = size.height - ((v / maxVal) * (size.height - 16f)).toFloat() - 8f
-                        if (idx == 0) moveTo(x, y) else lineTo(x, y)
-                    }
-                }
-
-            drawPath(
-                buildPath(expenses),
-                color = MoneeColors.WarningOrange,
-                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
-            )
-            drawPath(
-                buildPath(savings),
-                color = MoneeColors.BrandDeep,
-                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
-            )
-
-            expenses.forEachIndexed { idx, v ->
-                val x = idx * stepX
-                val y = size.height - ((v / maxVal) * (size.height - 16f)).toFloat() - 8f
-                drawCircle(
-                    color = MoneeColors.WarningOrange,
-                    radius = 4.dp.toPx(),
-                    center = Offset(x, y),
+            listOf(0.25f, 0.5f, 0.75f, 1f).forEach { fraction ->
+                val y = chartBottom - (chartBottom - chartTop) * fraction
+                drawLine(
+                    color = MoneeColors.Slate100,
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = 1.dp.toPx(),
                 )
             }
-            savings.forEachIndexed { idx, v ->
-                val x = idx * stepX
-                val y = size.height - ((v / maxVal) * (size.height - 16f)).toFloat() - 8f
-                drawCircle(
-                    color = MoneeColors.BrandDeep,
-                    radius = 4.dp.toPx(),
-                    center = Offset(x, y),
+
+            labels.indices.forEach { index ->
+                val centerX = (index + 0.5f) * slotWidth
+                val expense = expenses.getOrNull(index) ?: 0.0
+                val saving = savings.getOrNull(index) ?: 0.0
+                val expenseHeight = ((expense / maxVal) * (chartBottom - chartTop)).toFloat()
+                val savingHeight = ((saving / maxVal) * (chartBottom - chartTop)).toFloat()
+
+                drawRoundRect(
+                    color = MoneeColors.WarningOrange,
+                    topLeft = Offset(centerX - barWidth - 2.dp.toPx(), chartBottom - expenseHeight),
+                    size = Size(barWidth, expenseHeight.coerceAtLeast(2.dp.toPx())),
+                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = MoneeColors.BrandGold,
+                    topLeft = Offset(centerX + 2.dp.toPx(), chartBottom - savingHeight),
+                    size = Size(barWidth, savingHeight.coerceAtLeast(2.dp.toPx())),
+                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
                 )
             }
         }
@@ -1221,7 +1281,7 @@ fun ComposeTrendLineChart(labels: List<String>, expenses: List<Double>, savings:
                 Text("Expenses", fontSize = 10.sp, color = MoneeColors.Slate500)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).background(MoneeColors.BrandDeep, CircleShape))
+                Box(Modifier.size(10.dp).background(MoneeColors.BrandGold, CircleShape))
                 Spacer(Modifier.width(4.dp))
                 Text("Savings", fontSize = 10.sp, color = MoneeColors.Slate500)
             }
