@@ -40,12 +40,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.miniproject.data.Profile
+import com.example.miniproject.R
 import com.example.miniproject.SupabaseClient
 import com.example.miniproject.repository.ProfileRepository
 import com.example.miniproject.repository.AuthRepository
@@ -850,7 +852,14 @@ private fun AboutMoneeScreen(onBack: () -> Unit) {
                 .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("💰", fontSize = 42.sp)
+            Image(
+                painter = painterResource(R.drawable.monee_logo),
+                contentDescription = "Monee logo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(16.dp))
+            )
             Spacer(Modifier.height(10.dp))
             Text("Monee", color = ProfileText, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Text("Your money, made smarter.", color = ProfileMuted, fontSize = 13.sp)
