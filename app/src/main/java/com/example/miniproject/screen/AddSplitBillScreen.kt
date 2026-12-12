@@ -2,6 +2,7 @@ package com.example.miniproject.screen
 
 import android.widget.Toast
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.platform.LocalContext
@@ -157,6 +158,8 @@ private fun ChargeRow(
     amountText: String,
     onAmountChange: (String) -> Unit
 ) {
+    var amountTooLong by remember { mutableStateOf(false) }
+    var percentTooBig by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -174,12 +177,28 @@ private fun ChargeRow(
             val amt = amountText.toDoubleOrNull() ?: 0.0
             OutlinedTextField(
                 value = amountText,
-                onValueChange = { if (it.matches(DECIMAL_REGEX)) onAmountChange(it) },
+                onValueChange = {
+                    if (it.matches(DECIMAL_REGEX)) {
+                        if (digitCount(it) > MAX_AMOUNT_DIGITS) {
+                            amountTooLong = true          // 13th digit is blocked
+                        } else {
+                            amountTooLong = false
+                            onAmountChange(it)
+                        }
+                    }
+                },
                 modifier = Modifier.fillMaxWidth(),
                 prefix = { Text("RM ") },
                 singleLine = true,
+                isError = amountTooLong,
                 supportingText = {
-                    Text(if (subtotal > 0) "= ${trimmedNumber(amt / subtotal * 100.0)}% of the subtotal" else "Add items first")
+                    Text(
+                        when {
+                            amountTooLong -> "Max 12 digits"
+                            subtotal > 0 -> "= ${trimmedNumber(amt / subtotal * 100.0)}% of the subtotal"
+                            else -> "Add items first"
+                        }
+                    )
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 colors = moneeFieldColors()
@@ -188,11 +207,26 @@ private fun ChargeRow(
             val pct = percentText.toDoubleOrNull() ?: 0.0
             OutlinedTextField(
                 value = percentText,
-                onValueChange = { if (it.matches(DECIMAL_REGEX)) onPercentChange(it) },
+                onValueChange = {
+                    if (it.matches(DECIMAL_REGEX)) {
+                        if ((it.toDoubleOrNull() ?: 0.0) > MAX_PERCENT) {
+                            percentTooBig = true          // above 100% is blocked
+                        } else {
+                            percentTooBig = false
+                            onPercentChange(it)
+                        }
+                    }
+                },
                 modifier = Modifier.fillMaxWidth(),
                 suffix = { Text("%") },
                 singleLine = true,
-                supportingText = { Text("= RM %.2f".format(subtotal * pct / 100.0)) },
+                isError = percentTooBig || pct > MAX_PERCENT,
+                supportingText = {
+                    Text(
+                        if (percentTooBig || pct > MAX_PERCENT) "Percentage cannot exceed 100%"
+                        else "= RM %.2f".format(subtotal * pct / 100.0)
+                    )
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 colors = moneeFieldColors()
             )
@@ -244,6 +278,31 @@ enum class ManageStart { ADD_PEOPLE, EDIT_GROUP, CREATE_GROUP }
 private enum class ManagePage { ADD_PEOPLE, EDIT_GROUP, NEW_GROUP }
 
 private val DECIMAL_REGEX = Regex("^\\d*\\.?\\d*$")
+private const val MAX_AMOUNT_DIGITS = 12   // every price / amount: at most 12 digits in total
+private const val MAX_TEXT_LENGTH = 30     // bill title and item name
+private const val MAX_QTY_DIGITS = 3
+private const val MAX_PERCENT = 100.0
+
+// A User ID is the account's UUID
+private val UUID_REGEX = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+private fun isValidUserId(id: String): Boolean = UUID_REGEX.matches(id)
+
+private fun digitCount(text: String): Int = text.count { it.isDigit() }
+
+private fun billBlankError(text: String, show: Boolean): Boolean = show && text.isBlank()
+
+// Runs [onBlur] when the field loses focus after having had it (used to show "required" errors
+// only after the user tapped the field and left it)
+private fun Modifier.onBlur(onBlur: () -> Unit): Modifier = composed {
+    var hadFocus by remember { mutableStateOf(false) }
+    onFocusChanged {
+        if (it.isFocused) hadFocus = true
+        else if (hadFocus) {
+            hadFocus = false
+            onBlur()
+        }
+    }
+}
 
 // One key per real person, so the same friend isn't listed twice when he is in several groups
 private fun personKey(p: TempParticipant): String =
@@ -266,7 +325,6 @@ fun AddSplitBillScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     // Receipt scanning needs the internet (the AI reads the receipt on the server)
-    val isOnline by OfflineSync.isOnline.collectAsState()
 
     // Load saved groups when screen opens
     LaunchedEffect(Unit) {
@@ -274,6 +332,9 @@ fun AddSplitBillScreen(
     }
 
     var billTitle by remember { mutableStateOf("") }
+    var titleTooLong by remember { mutableStateOf(false) }
+    var titleTouched by remember { mutableStateOf(false) }
+    var showErrors by remember { mutableStateOf(false) }   // turned on when Create / Save is tapped with errors
     var selectedGroup by remember { mutableStateOf("") }
     var selectedGroupId by remember { mutableStateOf("") }
     var showManageDialog by remember { mutableStateOf(false) }
@@ -338,6 +399,10 @@ fun AddSplitBillScreen(
                     }
                     .map { it.userId ?: it.name }
                     .toSet()
+                // Locked: someone already marked their share as paid
+                if (paidKeys.isNotEmpty()) {
+                    editError = "This bill can't be edited because someone has already marked their share as paid."
+                }
 
                 expenseItems = d.items.map { item ->
                     val allocs = d.allocations.filter { it.splitItemId == item.splitItemId }
@@ -481,15 +546,24 @@ fun AddSplitBillScreen(
     }
     val unassignedAmount = totalAmount - shareByMember.values.sum()
 
+    val chargesValid =
+        (sstIsAmount || (sstPercent.toDoubleOrNull() ?: 0.0) <= MAX_PERCENT) &&
+                (serviceIsAmount || (serviceChargePercent.toDoubleOrNull() ?: 0.0) <= MAX_PERCENT)
+
     val canCreate = billTitle.isNotBlank() &&
+            billTitle.length <= MAX_TEXT_LENGTH &&
             participants.size >= 2 &&
             expenseItems.isNotEmpty() &&
+            chargesValid &&
             expenseItems.all {
                 it.item.description.isNotBlank() &&
+                        it.item.description.length <= MAX_TEXT_LENGTH &&
                         it.item.amount > 0 &&
+                        it.item.quantity in 1..999 &&
                         isSplitValid(it)
             } &&
             editLoaded &&
+            !(isEdit && paidKeys.isNotEmpty()) &&
             !uiState.isCreating
 
     fun createBill() {
@@ -630,51 +704,37 @@ fun AddSplitBillScreen(
             ) {
                 item {
                     OfflineStatus(Modifier)
+                    val titleError: String? = when {
+                        titleTooLong || billTitle.length > MAX_TEXT_LENGTH -> "Max 30 characters"
+                        billBlankError(billTitle, titleTouched || showErrors) -> "Bill title is required"
+                        else -> null
+                    }
                     OutlinedTextField(
                         value = billTitle,
-                        onValueChange = { billTitle = it },
+                        onValueChange = {
+                            if (it.length > MAX_TEXT_LENGTH && it.length > billTitle.length) {
+                                titleTooLong = true       // typing past 30 is blocked
+                            } else {
+                                titleTooLong = false
+                                billTitle = it
+                            }
+                        },
                         label = { Text("Bill Title") },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().onBlur { titleTouched = true },
                         shape = RoundedCornerShape(12.dp),
                         singleLine = true,
+                        isError = titleError != null,
+                        supportingText = if (titleError != null) { { Text(titleError) } } else null,
                         colors = moneeFieldColors()
                     )
                 }
 
                 item {
                     Column {
-                        Box {
-                            ReceiptScanButton(
-                                modifier = Modifier.alpha(if (isOnline) 1f else 0.45f),
-                                onResult = { applyReceipt(it) },
-                                onError = { scanError = it }
-                            )
-                            // Offline: the overlay catches the tap so the scanner never opens
-                            if (!isOnline) {
-                                Box(
-                                    modifier = Modifier
-                                        .matchParentSize()
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) {
-                                            Toast.makeText(
-                                                context,
-                                                "No internet: receipt scanning is unavailable. Please add the items manually.",
-                                                Toast.LENGTH_LONG
-                                            ).show()
-                                        }
-                                )
-                            }
-                        }
-                        if (!isOnline) {
-                            Text(
-                                text = "Receipt scanning needs internet. You can still add the items manually and the bill will sync later.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MoneeMuted,
-                                modifier = Modifier.padding(top = 6.dp, start = 4.dp)
-                            )
-                        }
+                        ReceiptScanButton(
+                            onResult = { applyReceipt(it) },
+                            onError = { scanError = it }
+                        )
                         scanError?.let {
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -707,7 +767,7 @@ fun AddSplitBillScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            HintTitle("Participants", "Everyone sharing this bill. You are always included. Pick a saved group or tap Add people.")
+                            HintTitle("Participants", "Everyone sharing this bill. You are always included. Pick a saved group or tap Manage to add people.")
                             TextButton(onClick = {
                                 dialogStart = ManageStart.ADD_PEOPLE
                                 showManageDialog = true
@@ -802,6 +862,14 @@ fun AddSplitBillScreen(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         WrapParticipantsChips(participants = participants)
+                        if (showErrors && participants.size < 2) {
+                            Text(
+                                "Add at least one more person to split with",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+                            )
+                        }
                     }
                 }
 
@@ -815,6 +883,7 @@ fun AddSplitBillScreen(
                                 ExpenseItemCard(
                                     itemState = itemState,
                                     participants = participants,
+                                    showErrors = showErrors,
                                     onRemove = { expenseItems = expenseItems.filterIndexed { i, _ -> i != index } },
                                     onUpdate = { updated ->
                                         expenseItems = expenseItems.toMutableList().also { it[index] = updated }
@@ -848,6 +917,14 @@ fun AddSplitBillScreen(
                             Icon(Icons.Default.Add, null)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Add Item", fontWeight = FontWeight.SemiBold)
+                        }
+                        if (showErrors && expenseItems.isEmpty()) {
+                            Text(
+                                "Add at least one item",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+                            )
                         }
                     }
                 }
@@ -976,8 +1053,10 @@ fun AddSplitBillScreen(
 
                 item {
                     MoneeGradientButton(
-                        onClick = { createBill() },
-                        enabled = canCreate,
+                        onClick = {
+                            if (canCreate) createBill() else showErrors = true   // show what is missing
+                        },
+                        enabled = editLoaded && !uiState.isCreating,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(56.dp)
@@ -991,6 +1070,15 @@ fun AddSplitBillScreen(
                                 fontSize = 16.sp
                             )
                         }
+                    }
+
+                    if (showErrors && !canCreate) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            "Please fix the errors above",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
 
                     (editError ?: uiState.error)?.let { error ->
@@ -1078,6 +1166,8 @@ fun ManageGroupDialog(
     // Add People page
     var searchUserId by remember { mutableStateOf("") }
     var nonUserName by remember { mutableStateOf("") }
+    var userIdError by remember { mutableStateOf<String?>(null) }      // shown after tapping Search with a bad ID
+    var guestNameTooLong by remember { mutableStateOf(false) }          // a 31st character was blocked
 
     // Members of every saved group, so we know everyone the user has added before
     var groupMembers by remember { mutableStateOf<Map<String, List<GroupMember>>>(emptyMap()) }
@@ -1192,17 +1282,30 @@ fun ManageGroupDialog(
 
                         OutlinedTextField(
                             value = searchUserId,
-                            onValueChange = { searchUserId = it },
+                            onValueChange = {
+                                searchUserId = it
+                                userIdError = null
+                            },
                             label = { Text("Enter User ID") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
-                            placeholder = { Text("e.g., user_abc123") },
+                            placeholder = { Text("e.g., 123e4567-e89b-12d3-a456-426614174000") },
+                            isError = userIdError != null,
+                            supportingText = if (userIdError != null) { { Text(userIdError!!) } } else null,
                             colors = moneeFieldColors()
                         )
                         Spacer(modifier = Modifier.height(8.dp))
 
                         MoneeGradientButton(
-                            onClick = { viewModel.searchUserById(searchUserId.trim()) },
+                            onClick = {
+                                val id = searchUserId.trim()
+                                if (isValidUserId(id)) {
+                                    userIdError = null
+                                    viewModel.searchUserById(id)
+                                } else {
+                                    userIdError = "Invalid User ID. It must be a UUID like 123e4567-e89b-12d3-a456-426614174000"
+                                }
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(44.dp),
@@ -1257,18 +1360,27 @@ fun ManageGroupDialog(
 
                         OutlinedTextField(
                             value = nonUserName,
-                            onValueChange = { nonUserName = it },
+                            onValueChange = {
+                                if (it.length > MAX_TEXT_LENGTH && it.length > nonUserName.length) {
+                                    guestNameTooLong = true       // typing past 30 is blocked
+                                } else {
+                                    guestNameTooLong = false
+                                    nonUserName = it
+                                }
+                            },
                             label = { Text("Name") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             placeholder = { Text("Enter guest name") },
+                            isError = guestNameTooLong || nonUserName.length > MAX_TEXT_LENGTH,
+                            supportingText = if (guestNameTooLong || nonUserName.length > MAX_TEXT_LENGTH) { { Text("Max 30 characters") } } else null,
                             colors = moneeFieldColors()
                         )
                         Spacer(modifier = Modifier.height(8.dp))
 
                         MoneeGradientButton(
                             onClick = {
-                                if (nonUserName.isNotBlank()) {
+                                if (nonUserName.isNotBlank() && nonUserName.trim().length <= MAX_TEXT_LENGTH) {
                                     onAddNonUser(nonUserName.trim())
                                     nonUserName = ""
                                 }
@@ -1467,20 +1579,37 @@ private fun GroupForm(
     onSave: () -> Unit
 ) {
     val selectedCount = people.count { personKey(it) in selected }
+    var nameTooLong by remember { mutableStateOf(false) }     // a 31st character was blocked
+    var nameTouched by remember { mutableStateOf(false) }     // tapped the field and left it
+    var showErrors by remember { mutableStateOf(false) }      // Save was tapped with problems
+    val nameError: String? = when {
+        nameTooLong || name.length > MAX_TEXT_LENGTH -> "Max 30 characters"
+        (nameTouched || showErrors) && name.isBlank() -> "Group name is required"
+        else -> null
+    }
 
     Column {
         OutlinedTextField(
             value = name,
-            onValueChange = onNameChange,
+            onValueChange = {
+                if (it.length > MAX_TEXT_LENGTH && it.length > name.length) {
+                    nameTooLong = true            // typing past 30 is blocked
+                } else {
+                    nameTooLong = false
+                    onNameChange(it)
+                }
+            },
             label = { Text("Group Name") },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().onBlur { nameTouched = true },
             singleLine = true,
             placeholder = { Text("e.g., Roommates, Dinner Friends") },
+            isError = nameError != null,
+            supportingText = if (nameError != null) { { Text(nameError) } } else null,
             colors = moneeFieldColors()
         )
         Spacer(modifier = Modifier.height(16.dp))
 
-        Text("People in this group", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+        Text("People added", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
         Text(
             "Everyone you've added before. Tick to add, untick to remove. You're always included.",
             style = MaterialTheme.typography.bodySmall,
@@ -1527,11 +1656,21 @@ private fun GroupForm(
 
         Spacer(modifier = Modifier.height(8.dp))
         Text("$selectedCount selected", style = MaterialTheme.typography.bodySmall, color = MoneeMuted)
+        if (showErrors && selectedCount == 0) {
+            Text(
+                "Select at least one person",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
         Spacer(modifier = Modifier.height(12.dp))
 
         MoneeGradientButton(
-            onClick = onSave,
-            enabled = name.isNotBlank() && selectedCount > 0 && !saving,
+            onClick = {
+                val valid = name.isNotBlank() && name.trim().length <= MAX_TEXT_LENGTH && selectedCount > 0
+                if (valid) onSave() else showErrors = true      // show what is missing
+            },
+            enabled = !saving,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(44.dp)
@@ -1571,9 +1710,18 @@ fun ExpenseItemCard(
     itemState: ExpenseItemState,
     participants: List<TempParticipant>,
     onRemove: () -> Unit,
-    onUpdate: (ExpenseItemState) -> Unit
+    onUpdate: (ExpenseItemState) -> Unit,
+    showErrors: Boolean = false
 ) {
     var showAssignDropdown by remember { mutableStateOf(false) }
+    // Error state: "too long" flags are set when a key press is blocked; "touched" = tapped and left
+    var descTooLong by remember(itemState.item.splitItemId) { mutableStateOf(false) }
+    var descTouched by remember(itemState.item.splitItemId) { mutableStateOf(false) }
+    var priceTooLong by remember(itemState.item.splitItemId) { mutableStateOf(false) }
+    var priceTouched by remember(itemState.item.splitItemId) { mutableStateOf(false) }
+    var qtyTooLong by remember(itemState.item.splitItemId) { mutableStateOf(false) }
+    var qtyTouched by remember(itemState.item.splitItemId) { mutableStateOf(false) }
+    var shareError by remember(itemState.item.splitItemId) { mutableStateOf<String?>(null) }
     val itemId = itemState.item.splitItemId
 
     var amountText by remember(itemId) {
@@ -1618,45 +1766,84 @@ fun ExpenseItemCard(
             Spacer(modifier = Modifier.height(8.dp))
 
             // Editable description / amount / quantity
+            val descError: String? = when {
+                descTooLong || itemState.item.description.length > MAX_TEXT_LENGTH -> "Max 30 characters"
+                (descTouched || showErrors) && itemState.item.description.isBlank() -> "Item name is required"
+                else -> null
+            }
             OutlinedTextField(
                 value = itemState.item.description,
-                onValueChange = { onUpdate(itemState.copy(item = itemState.item.copy(description = it))) },
+                onValueChange = {
+                    if (it.length > MAX_TEXT_LENGTH && it.length > itemState.item.description.length) {
+                        descTooLong = true            // typing past 30 is blocked
+                    } else {
+                        descTooLong = false
+                        onUpdate(itemState.copy(item = itemState.item.copy(description = it)))
+                    }
+                },
                 label = { Text("Description") },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().onBlur { descTouched = true },
                 singleLine = true,
+                isError = descError != null,
+                supportingText = if (descError != null) { { Text(descError) } } else null,
                 shape = RoundedCornerShape(8.dp),
                 colors = moneeFieldColors()
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                val priceError: String? = when {
+                    priceTooLong -> "Max 12 digits"
+                    (priceTouched || showErrors) && itemState.item.amount <= 0.0 -> "Enter a price above 0"
+                    else -> null
+                }
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { text ->
                         if (text.matches(DECIMAL_REGEX)) {
-                            amountText = text
-                            onUpdate(rescaleAmounts(itemState.copy(item = itemState.item.copy(amount = text.toDoubleOrNull() ?: 0.0))))
+                            if (digitCount(text) > MAX_AMOUNT_DIGITS) {
+                                priceTooLong = true   // 13th digit is blocked
+                            } else {
+                                priceTooLong = false
+                                amountText = text
+                                onUpdate(rescaleAmounts(itemState.copy(item = itemState.item.copy(amount = text.toDoubleOrNull() ?: 0.0))))
+                            }
                         }
                     },
                     label = { Text("Unit price") },
                     prefix = { Text("RM ") },
-                    modifier = Modifier.weight(2f),
+                    modifier = Modifier.weight(2f).onBlur { priceTouched = true },
                     singleLine = true,
+                    isError = priceError != null,
+                    supportingText = if (priceError != null) { { Text(priceError) } } else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     shape = RoundedCornerShape(8.dp),
                     colors = moneeFieldColors()
                 )
+                val qtyError: String? = when {
+                    qtyTooLong -> "Max 3 digits"
+                    (qtyTouched || showErrors) && itemState.item.quantity < 1 -> "Min 1"
+                    else -> null
+                }
                 OutlinedTextField(
                     value = quantityText,
                     onValueChange = { text ->
-                        if (text.all { it.isDigit() } && text.length <= 3) {
-                            quantityText = text
-                            val q = text.toIntOrNull()?.coerceAtLeast(1) ?: 1
-                            onUpdate(rescaleAmounts(itemState.copy(item = itemState.item.copy(quantity = q))))
+                        if (text.all { it.isDigit() }) {
+                            if (text.length > MAX_QTY_DIGITS) {
+                                qtyTooLong = true     // 4th digit is blocked
+                            } else {
+                                qtyTooLong = false
+                                quantityText = text
+                                // blank or 0 stays invalid (0) until the user fixes it
+                                val q = text.toIntOrNull() ?: 0
+                                onUpdate(rescaleAmounts(itemState.copy(item = itemState.item.copy(quantity = q))))
+                            }
                         }
                     },
                     label = { Text("Qty") },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).onBlur { qtyTouched = true },
                     singleLine = true,
+                    isError = qtyError != null,
+                    supportingText = if (qtyError != null) { { Text(qtyError) } } else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     shape = RoundedCornerShape(8.dp),
                     colors = moneeFieldColors()
@@ -1710,6 +1897,15 @@ fun ExpenseItemCard(
                         )
                     }
                 }
+            }
+
+            if (showErrors && assignees.isEmpty()) {
+                Text(
+                    "Select at least one person",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+                )
             }
 
             if (assignees.isEmpty()) return@Column
@@ -1794,7 +1990,10 @@ fun ExpenseItemCard(
                             OutlinedTextField(
                                 value = textValue,
                                 onValueChange = { newText ->
-                                    if (newText.matches(DECIMAL_REGEX)) {
+                                    if (newText.matches(DECIMAL_REGEX) && digitCount(newText) > MAX_AMOUNT_DIGITS) {
+                                        shareError = "Max 12 digits"
+                                    } else if (newText.matches(DECIMAL_REGEX)) {
+                                        shareError = null
                                         if (editingId != memberId) {
                                             baseValues = assignees.associateWith { itemState.amounts[it] ?: 0.0 }
                                             editingId = memberId
@@ -1831,6 +2030,9 @@ fun ExpenseItemCard(
                     }
                 }
 
+                shareError?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
                 Spacer(modifier = Modifier.height(4.dp))
                 val ok = kotlin.math.abs(remaining) <= 0.01
                 Text(
@@ -1868,7 +2070,10 @@ fun ExpenseItemCard(
                             OutlinedTextField(
                                 value = textValue,
                                 onValueChange = { newText ->
-                                    if (newText.matches(DECIMAL_REGEX)) {
+                                    if (newText.matches(DECIMAL_REGEX) && (newText.toDoubleOrNull() ?: 0.0) > MAX_PERCENT) {
+                                        shareError = "Percentage cannot exceed 100%"
+                                    } else if (newText.matches(DECIMAL_REGEX)) {
+                                        shareError = null
                                         if (editingId != memberId) {
                                             baseValues = assignees.associateWith { itemState.percentages[it] ?: 0.0 }
                                             editingId = memberId
@@ -1903,6 +2108,9 @@ fun ExpenseItemCard(
                     }
                 }
 
+                shareError?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
                 Spacer(modifier = Modifier.height(4.dp))
                 val ok = totalPct in 99.9..100.1
                 Text(
