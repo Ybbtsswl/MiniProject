@@ -114,6 +114,8 @@ fun SplitBillDetailScreen(
     // Participants can view it and mark their own share as paid.
     val isCreator = currentUserId.isNotEmpty() && payer?.userId == currentUserId
     var showDeleteDialog by remember { mutableStateOf(false) }
+    // Once anyone other than the creator has marked their share as paid, the bill is locked
+    val hasPaidMembers = allocations.any { it.isPaid && it.splitMemberId != payer?.splitMemberId }
 
     val others = members.filter { it.splitMemberId != payer?.splitMemberId }
     val pendingOthers = others.count { m ->
@@ -142,8 +144,22 @@ fun SplitBillDetailScreen(
                     actions = {
                         if (isCreator) {
                             if (!isBillSettled) {
-                                IconButton(onClick = onEdit) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Edit bill")
+                                IconButton(
+                                    onClick = {
+                                        if (hasPaidMembers) {
+                                            Toast.makeText(
+                                                context,
+                                                "This bill can't be edited because someone has already marked their share as paid",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        } else onEdit()
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Default.Edit,
+                                        contentDescription = "Edit bill",
+                                        tint = if (hasPaidMembers) MoneeMuted.copy(alpha = 0.4f) else LocalContentColor.current
+                                    )
                                 }
                             }
                             IconButton(onClick = { showDeleteDialog = true }) {

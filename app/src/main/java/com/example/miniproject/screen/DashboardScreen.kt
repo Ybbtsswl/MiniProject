@@ -1060,8 +1060,8 @@ fun DashboardBottomBar(
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BottomItem("⌂", "Home", selectedTab == 0) { onTabSelected(0) }
-            BottomItem("⌁", "Analytics", selectedTab == 1) { onTabSelected(1) }
+            BottomItem("\uD83C\uDFE1", "Home", selectedTab == 0) { onTabSelected(0) }
+            BottomItem("\uD83D\uDCC8", "Analytics", selectedTab == 1) { onTabSelected(1) }
 
             Box(
                 modifier = Modifier
@@ -1074,8 +1074,8 @@ fun DashboardBottomBar(
                 Text("+", color = MoneeInk, fontSize = 28.sp, fontWeight = FontWeight.Light)
             }
 
-            BottomItem("↗", "Split Bill", selectedTab == 2) { onTabSelected(2) }
-            BottomItem("♙", "Profile", selectedTab == 3) { onTabSelected(3) }
+            BottomItem("⇄", "Split Bill", selectedTab == 2) { onTabSelected(2) }
+            BottomItem("\uD83D\uDC64", "Profile", selectedTab == 3) { onTabSelected(3) }
         }
     }
 }
