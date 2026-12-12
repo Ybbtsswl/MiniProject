@@ -1150,7 +1150,19 @@ private fun CategoryNameDialog(
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
-                Text("Icon", fontSize = 12.sp, color = MoneeMuted)
+                OutlinedTextField(
+                    value = icon,
+                    onValueChange = { icon = it.trim().take(4) },
+                    label = { Text("Emoji icon") },
+                    placeholder = { Text("Choose or type an emoji") },
+                    singleLine = true,
+                    enabled = !isSaving,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = moneeFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("Suggestions", fontSize = 12.sp, color = MoneeMuted)
                 Spacer(modifier = Modifier.height(6.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(CATEGORY_ICONS) { emoji ->
