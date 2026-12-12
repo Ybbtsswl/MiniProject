@@ -2,7 +2,9 @@ package com.example.miniproject.offline
 
 import android.util.Log
 import com.example.miniproject.data.Category
+import com.example.miniproject.data.Budget
 import com.example.miniproject.data.Expense
+import com.example.miniproject.data.FinancialReport
 import com.example.miniproject.data.Income
 import com.example.miniproject.data.IncomeCategory
 import com.example.miniproject.data.RecurringIncome
@@ -13,6 +15,7 @@ import com.example.miniproject.data.SplitAllocation
 import com.example.miniproject.data.SplitBill
 import com.example.miniproject.data.SplitItem
 import com.example.miniproject.data.SplitMember
+import com.example.miniproject.data.SavingGoal
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -56,6 +59,17 @@ data class CachedGroupBundle(
 )
 
 @Serializable
+data class CachedSavingGroup(
+    val id: String,
+    val name: String,
+    val ownerId: String,
+    val target: Double,
+    val startDate: String,
+    val deadline: String,
+    val saved: Double = 0.0,
+)
+
+@Serializable
 data class SplitBillPendingOp(
     val opId: String = UUID.randomUUID().toString(),
     val type: String, // CREATE_BILL, UPDATE_BILL, DELETE_BILL, SETTLE_MEMBER, SETTLE_BILL, CREATE_GROUP, UPDATE_GROUP, DELETE_GROUP
@@ -85,11 +99,21 @@ data class OfflineData(
     val cachedAll: Boolean = false,                     // true once every expense has been downloaded
     val cachedIncomeAll: Boolean = false,
     val categories: List<Category> = emptyList(),
+    val budgets: List<Budget> = emptyList(),
+    val cachedBudgets: Boolean = false,
+    val pendingBudgets: List<Budget> = emptyList(),
+    val savingGoals: List<SavingGoal> = emptyList(),
+    val cachedSavingGoals: Boolean = false,
+    val pendingSavingGoals: List<SavingGoal> = emptyList(),
+    val financialReports: List<FinancialReport> = emptyList(),
+    val cachedFinancialReports: Boolean = false,
+    val pendingFinancialReports: List<FinancialReport> = emptyList(),
     val pending: List<PendingOp> = emptyList(),          // changes waiting to be sent
     val splitBills: List<SplitBill> = emptyList(),      // server copy of split bills
     val cachedSplitBillsAll: Boolean = false,
     val billBundles: Map<String, CachedBillBundle> = emptyMap(),
     val groupBundles: Map<String, CachedGroupBundle> = emptyMap(),
+    val localSavingGroups: List<CachedSavingGroup> = emptyList(),
     val pendingSplitOps: List<SplitBillPendingOp> = emptyList()
 )
 

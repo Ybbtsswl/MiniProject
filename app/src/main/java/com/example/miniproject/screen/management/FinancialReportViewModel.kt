@@ -10,11 +10,14 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.ViewModel
 import com.example.miniproject.SupabaseClient
 import com.example.miniproject.data.SavingGroupData
+import com.example.miniproject.data.FinancialReport as ReportRecord
+import com.example.miniproject.offline.OfflineSync
 import com.example.miniproject.repository.*
 import io.github.jan.supabase.auth.auth
 import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
 import java.util.Locale
 import kotlin.math.abs
@@ -23,7 +26,9 @@ class FinancialReportViewModel : ViewModel() {
     private val initialMonth = YearMonth.now()
 
     private fun userId() =
-        requireNotNull(SupabaseClient.instance.auth.currentUserOrNull()?.id) { "Please sign in." }
+        SupabaseClient.instance.auth.currentUserOrNull()?.id
+            ?: OfflineSync.offlineUserId()
+            ?: error("Please sign in.")
 
     val currentUserId
         get() = userId()
@@ -35,18 +40,40 @@ class FinancialReportViewModel : ViewModel() {
     var reportStartDate by mutableStateOf(initialMonth.atDay(1).toString())
     var reportEndDate by mutableStateOf(initialMonth.atEndOfMonth().toString())
     var customRangeApplied by mutableStateOf(false)
+    private var periodAnchorDate: LocalDate = initialMonth.atDay(1)
     var generatedReport by mutableStateOf<FinancialReport?>(null)
     private var incomes by mutableStateOf<List<com.example.miniproject.data.Income>>(emptyList())
     private var expenses by mutableStateOf<List<com.example.miniproject.data.Expense>>(emptyList())
 
+    private fun offlineNow(): Boolean = OfflineSync.ready && !OfflineSync.isOnlineNow()
+
     suspend fun load() {
-        incomes = IncomeRepository().getIncomeOfflineAware(userId()).getOrThrow()
-        expenses = ExpenseRepository().getExpenses(userId()).getOrThrow()
+        val uid = userId()
+        if (!offlineNow()) syncPendingReports(uid)
+        incomes = IncomeRepository().getIncomeOfflineAware(uid).getOrDefault(emptyList())
+        expenses = ExpenseRepository().getExpensesOfflineAware(uid).getOrDefault(emptyList())
+    }
+
+    private suspend fun syncPendingReports(uid: String) {
+        for (pending in OfflineSync.readPendingFinancialReports(uid)) {
+            val result = repository.createReport(
+                uid,
+                pending.reportType,
+                pending.startDate,
+                pending.endDate,
+            )
+            if (result.isSuccess) {
+                OfflineSync.clearPendingFinancialReport(uid, pending.reportId)
+            } else {
+                return
+            }
+        }
     }
 
     fun updateMonthSelection(value: String) {
         selectedMonth = value
         val month = YearMonth.parse(value)
+        periodAnchorDate = month.atDay(1)
         reportStartDate = month.atDay(1).toString()
         reportEndDate = month.atEndOfMonth().toString()
         customRangeApplied = false
@@ -62,6 +89,7 @@ class FinancialReportViewModel : ViewModel() {
     fun selectPeriod(value: AnalyticsPeriod) {
         analyticsPeriod = value
         val today = LocalDate.now()
+        periodAnchorDate = today
         val start =
             when (value) {
                 AnalyticsPeriod.DAILY -> today
@@ -79,6 +107,24 @@ class FinancialReportViewModel : ViewModel() {
         reportStartDate = start.toString()
         reportEndDate = end.toString()
         customRangeApplied = false
+    }
+
+    fun selectedPeriodRange(): Pair<LocalDate, LocalDate> {
+        return when (analyticsPeriod) {
+            AnalyticsPeriod.DAILY -> periodAnchorDate to periodAnchorDate
+            AnalyticsPeriod.WEEKLY -> {
+                val start = periodAnchorDate.minusDays((periodAnchorDate.dayOfWeek.value - 1).toLong())
+                start to start.plusDays(6)
+            }
+            AnalyticsPeriod.MONTHLY -> {
+                val month = YearMonth.from(periodAnchorDate)
+                month.atDay(1) to month.atEndOfMonth()
+            }
+            AnalyticsPeriod.YEARLY -> {
+                val year = periodAnchorDate.year
+                LocalDate.of(year, 1, 1) to LocalDate.of(year, 12, 31)
+            }
+        }
     }
 
     fun getAnalyticsDataset(budgets: List<Budget>): AnalyticsDataset {
@@ -152,24 +198,51 @@ class FinancialReportViewModel : ViewModel() {
             val start = LocalDate.parse(reportStartDate)
             val end = LocalDate.parse(reportEndDate)
             require(!end.isBefore(start)) { "End date must follow start date." }
-            val saved =
-                repository
-                    .createReport(
-                        userId(),
-                        if (customRangeApplied) "CUSTOM" else analyticsPeriod.name,
-                        start.toString(),
-                        end.toString(),
+            val uid = userId()
+            val type = if (customRangeApplied) "CUSTOM" else analyticsPeriod.name
+            val saved = if (offlineNow()) {
+                val localData = getAnalyticsDataset(budgets)
+                val local = ReportRecord(
+                    reportId = "local-${java.util.UUID.randomUUID()}",
+                    userId = uid,
+                    reportType = type,
+                    startDate = start.toString(),
+                    endDate = end.toString(),
+                    totalIncome = localData.income,
+                    totalExpenses = localData.expenses,
+                    totalSavings = localData.savings,
+                    generatedAt = LocalDateTime.now().toString(),
+                )
+                OfflineSync.saveLocalFinancialReport(uid, local)
+                local
+            } else {
+                val result = repository.createReport(uid, type, start.toString(), end.toString())
+                if (result.isFailure && OfflineSync.isNetworkError(result.exceptionOrNull())) {
+                    OfflineSync.markReachable(false)
+                    val localData = getAnalyticsDataset(budgets)
+                    val local = ReportRecord(
+                        reportId = "local-${java.util.UUID.randomUUID()}",
+                        userId = uid,
+                        reportType = type,
+                        startDate = start.toString(),
+                        endDate = end.toString(),
+                        totalIncome = localData.income,
+                        totalExpenses = localData.expenses,
+                        totalSavings = localData.savings,
+                        generatedAt = LocalDateTime.now().toString(),
                     )
-                    .getOrThrow()
+                    OfflineSync.saveLocalFinancialReport(uid, local)
+                    local
+                } else result.getOrThrow().also { fresh ->
+                    OfflineSync.cacheFinancialReports(
+                        uid,
+                        (OfflineSync.readFinancialReports(uid).orEmpty().filterNot { it.reportId == fresh.reportId } + fresh)
+                    )
+                }
+            }
             FinancialReport(
-                    saved.reportId,
-                    saved.userId,
-                    saved.reportType,
-                    start,
-                    end,
-                    saved.totalIncome,
-                    saved.totalExpenses,
-                    saved.totalSavings,
+                    saved.reportId, saved.userId, saved.reportType, start, end,
+                    saved.totalIncome, saved.totalExpenses, saved.totalSavings,
                 )
                 .also { generatedReport = it }
         }
@@ -181,8 +254,8 @@ class FinancialReportViewModel : ViewModel() {
     ): Result<String> {
         return try {
             val freshUserId = userId()
-            incomes = IncomeRepository().getIncomeOfflineAware(freshUserId).getOrThrow()
-            expenses = ExpenseRepository().getExpenses(freshUserId).getOrThrow()
+            incomes = IncomeRepository().getIncomeOfflineAware(freshUserId).getOrDefault(emptyList())
+            expenses = ExpenseRepository().getExpensesOfflineAware(freshUserId).getOrDefault(emptyList())
             val report = generatedReport ?: createFinancialReport(budgets).getOrThrow()
             val start = report.startDate
             val end = report.endDate
@@ -205,7 +278,9 @@ class FinancialReportViewModel : ViewModel() {
                 personalGoals = savingsGoals,
                 groupChallenges = groupRows,
             )
-            repository.updateFilePath(userId(), report.reportId, file.absolutePath).getOrThrow()
+            if (!offlineNow() && !report.reportId.startsWith(OfflineSync.LOCAL_PREFIX)) {
+                repository.updateFilePath(userId(), report.reportId, file.absolutePath).getOrThrow()
+            }
             generatedReport = report.copy(file_path = file.absolutePath)
             Result.success("PDF saved: ${file.name}")
         } catch (e: Exception) {

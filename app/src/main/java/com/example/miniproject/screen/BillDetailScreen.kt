@@ -25,8 +25,6 @@ import com.example.miniproject.data.SplitAllocation
 import com.example.miniproject.data.SplitBill
 import com.example.miniproject.data.SplitItem
 import com.example.miniproject.data.SplitMember
-import com.example.miniproject.offline.OfflineStatus
-import com.example.miniproject.offline.OfflineSync
 import com.example.miniproject.ui.theme.MoneeAmber
 import com.example.miniproject.ui.theme.MoneeBorder
 import com.example.miniproject.ui.theme.MoneeGradientButton
@@ -48,10 +46,12 @@ import java.util.*
 // 🛠️ HELPER FUNCTIONS
 // ==========================================
 private fun formatCurrency(amount: Double): String {
-    return NumberFormat.getCurrencyInstance(Locale.forLanguageTag("ms_MY"))
-        .apply { maximumFractionDigits = 2 }
-        .format(amount)
-        .replace("MYR", "RM")
+    // Always "RM": the device's currency formatting can print a generic sign instead
+    val f = NumberFormat.getNumberInstance(Locale.US).apply {
+        minimumFractionDigits = 2
+        maximumFractionDigits = 2
+    }
+    return "RM ${f.format(amount)}"
 }
 
 @Composable
@@ -87,11 +87,11 @@ fun SplitBillDetailScreen(
     val context = LocalContext.current
     val markPaid: (String) -> Unit = { id ->
         onSettleMember(id)
-        Toast.makeText(context, savedMessage("Marked as paid"), Toast.LENGTH_LONG).show()
+        Toast.makeText(context, "Marked as paid", Toast.LENGTH_SHORT).show()
     }
     val settleBill: () -> Unit = {
         onSettleBill()
-        Toast.makeText(context, savedMessage("Bill marked as settled"), Toast.LENGTH_LONG).show()
+        Toast.makeText(context, "Bill marked as settled", Toast.LENGTH_SHORT).show()
     }
 
     // The creator is the payer: they are saved as payerId on every item
@@ -168,7 +168,7 @@ fun SplitBillDetailScreen(
                     .padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                item { OfflineStatus(Modifier.padding(top = 4.dp)) }
+                item { Spacer(modifier = Modifier.height(4.dp)) }
 
                 errorMessage?.let { msg ->
                     item {
@@ -232,7 +232,7 @@ fun SplitBillDetailScreen(
                 TextButton(onClick = {
                     showDeleteDialog = false
                     onDelete()
-                    Toast.makeText(context, savedMessage("Split bill deleted"), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "Split bill deleted", Toast.LENGTH_SHORT).show()
                 }) {
                     Text("Delete", color = MoneeRed, fontWeight = FontWeight.SemiBold)
                 }

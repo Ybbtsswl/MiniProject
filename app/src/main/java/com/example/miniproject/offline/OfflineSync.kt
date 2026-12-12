@@ -3,13 +3,16 @@ package com.example.miniproject.offline
 import android.content.Context
 import android.util.Log
 import com.example.miniproject.data.Category
+import com.example.miniproject.data.Budget
 import com.example.miniproject.data.Expense
+import com.example.miniproject.data.FinancialReport
 import com.example.miniproject.data.Income
 import com.example.miniproject.data.IncomeCategory
 import com.example.miniproject.data.RecurringIncome
 import com.example.miniproject.data.GroupMember
 import com.example.miniproject.data.ParticipantGroup
 import com.example.miniproject.data.Profile
+import com.example.miniproject.data.SavingGoal
 import com.example.miniproject.data.SplitAllocation
 import com.example.miniproject.data.SplitBill
 import com.example.miniproject.data.SplitItem
@@ -95,7 +98,13 @@ object OfflineSync {
     private val _synced = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val synced: SharedFlow<Unit> = _synced.asSharedFlow()
 
-    private fun totalPending(d: OfflineData): Int = d.pending.size + d.pendingSplitOps.size
+    private fun totalPending(d: OfflineData): Int =
+        d.pending.size +
+            d.pendingSplitOps.size +
+            d.pendingBudgets.size +
+            d.pendingSavingGoals.size +
+            d.pendingFinancialReports.size +
+            d.localSavingGroups.size
 
     @Synchronized
     fun init(context: Context) {
@@ -216,6 +225,98 @@ object OfflineSync {
 
     suspend fun cacheAllIncome(userId: String, list: List<Income>) = io {
         store(userId).update { d -> d.copy(incomes = list, cachedIncomeAll = true) }
+    }
+
+    // ---------- budget, savings and report copies ----------
+
+    suspend fun cacheBudgets(userId: String, list: List<Budget>) = io {
+        store(userId).update { d -> d.copy(budgets = list, cachedBudgets = true) }
+    }
+
+    suspend fun readBudgets(userId: String): List<Budget>? = io {
+        store(userId).snapshot().takeIf { it.cachedBudgets }?.budgets
+    }
+
+    suspend fun saveLocalBudget(userId: String, budget: Budget) = io {
+        store(userId).update { d ->
+            d.copy(
+                budgets = d.budgets.filterNot { it.budgetId == budget.budgetId } + budget,
+                cachedBudgets = true,
+                pendingBudgets = d.pendingBudgets.filterNot { it.budgetId == budget.budgetId } + budget,
+            )
+        }
+    }
+
+    suspend fun readPendingBudgets(userId: String): List<Budget> = io {
+        store(userId).snapshot().pendingBudgets
+    }
+
+    suspend fun clearPendingBudget(userId: String, budgetId: String) = io {
+        store(userId).update { d -> d.copy(pendingBudgets = d.pendingBudgets.filterNot { it.budgetId == budgetId }) }
+    }
+
+    suspend fun removeLocalBudget(userId: String, budgetId: String) = io {
+        store(userId).update { d ->
+            d.copy(budgets = d.budgets.filterNot { it.budgetId == budgetId }, cachedBudgets = true)
+        }
+    }
+
+    suspend fun cacheSavingGoals(userId: String, list: List<SavingGoal>) = io {
+        store(userId).update { d -> d.copy(savingGoals = list, cachedSavingGoals = true) }
+    }
+
+    suspend fun readSavingGoals(userId: String): List<SavingGoal>? = io {
+        store(userId).snapshot().takeIf { it.cachedSavingGoals }?.savingGoals
+    }
+
+    suspend fun saveLocalSavingGoal(userId: String, goal: SavingGoal) = io {
+        store(userId).update { d ->
+            d.copy(
+                savingGoals = d.savingGoals.filterNot { it.goalId == goal.goalId } + goal,
+                cachedSavingGoals = true,
+                pendingSavingGoals = d.pendingSavingGoals.filterNot { it.goalId == goal.goalId } + goal,
+            )
+        }
+    }
+
+    suspend fun readPendingSavingGoals(userId: String): List<SavingGoal> = io {
+        store(userId).snapshot().pendingSavingGoals
+    }
+
+    suspend fun clearPendingSavingGoal(userId: String, goalId: String) = io {
+        store(userId).update { d -> d.copy(pendingSavingGoals = d.pendingSavingGoals.filterNot { it.goalId == goalId }) }
+    }
+
+    suspend fun removeLocalSavingGoal(userId: String, goalId: String) = io {
+        store(userId).update { d ->
+            d.copy(savingGoals = d.savingGoals.filterNot { it.goalId == goalId }, cachedSavingGoals = true)
+        }
+    }
+
+    suspend fun cacheFinancialReports(userId: String, list: List<FinancialReport>) = io {
+        store(userId).update { d -> d.copy(financialReports = list, cachedFinancialReports = true) }
+    }
+
+    suspend fun readFinancialReports(userId: String): List<FinancialReport>? = io {
+        store(userId).snapshot().takeIf { it.cachedFinancialReports }?.financialReports
+    }
+
+    suspend fun saveLocalFinancialReport(userId: String, report: FinancialReport) = io {
+        store(userId).update { d ->
+            d.copy(
+                financialReports = d.financialReports.filterNot { it.reportId == report.reportId } + report,
+                cachedFinancialReports = true,
+                pendingFinancialReports = d.pendingFinancialReports.filterNot { it.reportId == report.reportId } + report,
+            )
+        }
+    }
+
+    suspend fun readPendingFinancialReports(userId: String): List<FinancialReport> = io {
+        store(userId).snapshot().pendingFinancialReports
+    }
+
+    suspend fun clearPendingFinancialReport(userId: String, reportId: String) = io {
+        store(userId).update { d -> d.copy(pendingFinancialReports = d.pendingFinancialReports.filterNot { it.reportId == reportId }) }
     }
 
     suspend fun cacheIncomeCategories(userId: String, list: List<IncomeCategory>) = io {
@@ -414,6 +515,22 @@ object OfflineSync {
                 existing[g.groupId] = CachedGroupBundle(g, m)
             }
             d.copy(groupBundles = existing)
+        }
+    }
+
+    suspend fun cacheLocalSavingGroup(userId: String, group: CachedSavingGroup) = io {
+        store(userId).update { d ->
+            d.copy(localSavingGroups = d.localSavingGroups.filterNot { it.id == group.id } + group)
+        }
+    }
+
+    suspend fun readLocalSavingGroups(userId: String): List<CachedSavingGroup> = io {
+        store(userId).snapshot().localSavingGroups
+    }
+
+    suspend fun removeLocalSavingGroup(userId: String, groupId: String) = io {
+        store(userId).update { d ->
+            d.copy(localSavingGroups = d.localSavingGroups.filterNot { it.id == groupId })
         }
     }
 

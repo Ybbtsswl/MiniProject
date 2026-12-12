@@ -32,8 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.miniproject.data.SplitBill
-import com.example.miniproject.offline.OfflineStatus
-import com.example.miniproject.offline.OfflineSync
 import com.example.miniproject.ui.theme.MiniProjectTheme
 import com.example.miniproject.ui.theme.MoneeBorder
 import com.example.miniproject.ui.theme.MoneeChip
@@ -60,10 +58,12 @@ import java.util.*
 // The language tag needs a hyphen ("ms-MY"): with an underscore Java ignores it and prints a
 // generic currency sign instead of RM.
 internal fun formatBillAmount(amount: Double): String {
-    return NumberFormat.getCurrencyInstance(Locale.forLanguageTag("ms-MY"))
-        .apply { maximumFractionDigits = 2 }
-        .format(amount)
-        .replace("MYR", "RM")
+    // Always "RM": the device's currency formatting can print a generic sign instead
+    val f = NumberFormat.getNumberInstance(Locale.US).apply {
+        minimumFractionDigits = 2
+        maximumFractionDigits = 2
+    }
+    return "RM ${f.format(amount)}"
 }
 
 private fun formatDateShort(dateStr: String): String {
@@ -109,30 +109,32 @@ fun SplitBillScreen(
         Scaffold(
             containerColor = Color.Transparent,
             topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            "Split bills",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 18.sp
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
+                // Same header as All Expenses: back arrow on the left, centred title
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 20.dp)
+                ) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Box(Modifier.fillMaxWidth()) {
+                        IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back"
+                                contentDescription = "Back",
+                                tint = MoneeInk
                             )
                         }
-                    },
-                    windowInsets = moneeTopInsets(),
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent,
-                        titleContentColor = MoneeInk,
-                        navigationIconContentColor = MoneeInk
-                    )
-                )
+                        Text(
+                            text = "Split Bills",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MoneeInk,
+                            modifier = Modifier.align(Alignment.Center)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
             },
             bottomBar = {
                 Box(
@@ -163,7 +165,6 @@ fun SplitBillScreen(
                     .padding(horizontal = 20.dp)
                     .verticalScroll(rememberScrollState())
             ) {
-                OfflineStatus(Modifier.padding(top = 8.dp))
                 if (uiState.isLoading) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = MoneeYellow)
@@ -313,7 +314,7 @@ fun SplitBillScreen(
                 TextButton(
                     onClick = {
                         viewModel.deleteBill(bill.splitBillId, userId, currentMonth)
-                        Toast.makeText(context, savedMessage("Split bill deleted"), Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, "Split bill deleted", Toast.LENGTH_SHORT).show()
                         billToDelete = null
                     }
                 ) {

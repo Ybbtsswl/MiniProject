@@ -280,16 +280,21 @@ class SplitBillRepository(
     suspend fun markAsPaid(splitAllocationId: String, paidAt: Long): Result<Unit> =
         withContext(Dispatchers.IO) {
             try {
-                supabase.postgrest["split_allocations"]
-                    // mapOf(Boolean, Long) becomes Map<String, Any>, which has no serializer
+                val updated = supabase.postgrest["split_allocations"]
                     .update(buildJsonObject {
                         put("is_paid", true)
-                        // timestamp column: send ISO-8601 (e.g. 2026-11-20T03:50:00Z), not epoch millis
                         put("paid_at", java.time.Instant.ofEpochMilli(paidAt).toString())
                     }) {
+                        select()
                         filter { eq("split_allocation_id", splitAllocationId) }
                     }
-                Result.success(Unit)
+                    .decodeList<JsonObject>()
+
+                if (updated.isEmpty()) {
+                    Result.failure(Exception("Could not mark this share as paid (no permission or row not found)"))
+                } else {
+                    Result.success(Unit)
+                }
             } catch (e: Exception) {
                 Result.failure(e)
             }
@@ -297,14 +302,27 @@ class SplitBillRepository(
 
     // ==========================================
     // PARTICIPANT GROUP — CRUD
-    // ==========================================
     suspend fun getGroupsForUser(userId: String): Result<List<ParticipantGroup>> =
         withContext(Dispatchers.IO) {
             try {
-                val groups = supabase.postgrest["participant_group"]
+                val owned = supabase.postgrest["participant_group"]
                     .select { filter { eq("user_id", userId) } }
                     .decodeList<ParticipantGroup>()
-                Result.success(groups)
+
+                val ownedIds = owned.map { it.groupId }.toSet()
+                val sharedIds = supabase.postgrest["participant_group_members"]
+                    .select { filter { eq("user_id", userId) } }
+                    .decodeList<GroupMember>()
+                    .map { it.groupId }
+                    .distinct()
+                    .filter { it !in ownedIds }
+
+                val shared = if (sharedIds.isEmpty()) emptyList() else
+                    supabase.postgrest["participant_group"]
+                        .select { filter { isIn("group_id", sharedIds) } }
+                        .decodeList<ParticipantGroup>()
+
+                Result.success(owned + shared)
             } catch (e: Exception) {
                 Result.failure(e)
             }

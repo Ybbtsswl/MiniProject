@@ -99,6 +99,7 @@ fun DashboardScreen(
     onSplitBill: () -> Unit = {},
     onAddSplitBill: () -> Unit = {},
     onSeeAllTransactions: () -> Unit = {},
+    onSeeAllSplitBills: () -> Unit = {},
     onBillClick: (String) -> Unit = {},
     onBudget: () -> Unit = {},
     onSavings: () -> Unit = {},
@@ -193,7 +194,8 @@ fun DashboardScreen(
                         viewModel = viewModel(),
                         onBillClick = onBillClick,
                         onCreateClick = onAddSplitBill,
-                        onBack = { selectedTab = 0 }
+                        onBack = { selectedTab = 0 },
+                        onSeeAllClick = onSeeAllSplitBills
                     )
                     3 -> ProfileScreen(
                         userId = userId,

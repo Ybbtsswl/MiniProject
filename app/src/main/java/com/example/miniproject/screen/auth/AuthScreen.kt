@@ -361,6 +361,15 @@ fun AuthScreen(
                             }.onFailure { throwable ->
                                 val message = throwable.message.orEmpty()
                                 error = when {
+                                    message.contains("Unable to resolve host", ignoreCase = true) ||
+                                        message.contains("No address associated with hostname", ignoreCase = true) ||
+                                        message.contains("UnknownHostException", ignoreCase = true) ||
+                                        message.contains("failed to connect", ignoreCase = true) ||
+                                        message.contains("timeout", ignoreCase = true) ||
+                                        message.contains("network is unreachable", ignoreCase = true) -> {
+                                        "No Internet Connection"
+                                    }
+
                                     message.contains("email_address_invalid", ignoreCase = true) -> {
                                         "Supabase rejected this email. Use a real email address, not a test or example address."
                                     }

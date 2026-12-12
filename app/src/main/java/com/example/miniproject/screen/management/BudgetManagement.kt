@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -37,6 +38,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.miniproject.data.Category
 import com.example.miniproject.SupabaseClient
 import com.example.miniproject.notification.BudgetNotificationScheduler
+import com.example.miniproject.offline.OfflineStatus
 import com.example.miniproject.screen.AddCategoryDialog
 import com.example.miniproject.screen.CategorySelector
 import com.example.miniproject.ui.theme.MoneeGradientButton
@@ -109,6 +111,7 @@ fun computeBudgetStatus(spent: Double, limit: Double): String {
 fun BudgetManagementScreen(
     vm: BudgetViewModel,
     categories: List<Category>,
+    isOffline: Boolean = false,
     showMessage: (String) -> Unit,
     onAddBudget: () -> Unit,
 ) {
@@ -349,6 +352,15 @@ fun BudgetManagementScreen(
                                 fontSize = 12.sp,
                                 color = MoneeColors.Slate500,
                             )
+                            if (isOffline) {
+                                Text(
+                                    "No internet. This data will be saved on your phone. It will sync when you're online.",
+                                    color = MoneeColors.DangerRed,
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -391,6 +403,7 @@ fun BudgetManagementScreen(
             confirmText = "Save Changes",
             initial = b,
             categories = categories,
+            isOffline = isOffline,
             onDismiss = { editingBudget = null },
             onSave = { name, amount, cat, start, end ->
                 scope.launch {
@@ -433,6 +446,7 @@ fun BudgetManagementScreen(
         if (liveBudget != null) {
             BudgetDetailsDialog(
                 budget = liveBudget,
+                isOffline = isOffline,
                 onDismiss = { detailsBudgetId = null },
                 onAddExpense = { amount, date, desc, complete ->
                     scope.launch {
@@ -442,12 +456,12 @@ fun BudgetManagementScreen(
                                     SupabaseClient.instance.auth.currentUserOrNull()?.id?.let { uid ->
                                         BudgetNotificationScheduler.checkNow(context, uid)
                                     }
-                                    complete(null)
+                                    complete(null, it.contains("offline", ignoreCase = true))
                                     showMessage(it)
                                 }
-                                .onFailure { complete(it.message ?: "Error adding expense") }
+                                .onFailure { complete(it.message ?: "Error adding expense", false) }
                         } catch (error: Exception) {
-                            complete(error.message ?: "Unable to save changes.")
+                            complete(error.message ?: "Unable to save changes.", false)
                         }
                     }
                 },
@@ -878,6 +892,7 @@ fun BudgetFormDialog(
     confirmText: String,
     initial: Budget?,
     categories: List<Category>,
+    isOffline: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (String, Double, String, String, String) -> Unit,
 ) {
@@ -1074,8 +1089,9 @@ fun BudgetFormDialog(
 @Composable
 fun BudgetDetailsDialog(
     budget: Budget,
+    isOffline: Boolean = false,
     onDismiss: () -> Unit,
-    onAddExpense: (Double, String, String, (String?) -> Unit) -> Unit,
+    onAddExpense: (Double, String, String, (String?, Boolean) -> Unit) -> Unit,
 ) {
     var showExpenseForm by remember { mutableStateOf(false) }
     var expAmt by remember { mutableStateOf("") }
@@ -1122,6 +1138,7 @@ fun BudgetDetailsDialog(
                     color = MoneeColors.Slate100,
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
+                OfflineStatus(modifier = Modifier.padding(bottom = 8.dp))
 
                 Column(
                     modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
@@ -1291,12 +1308,12 @@ fun BudgetDetailsDialog(
                                                 expAmountError == null && expDateError == null &&
                                                     expDescriptionError == null
                                             ) {
-                                                onAddExpense(amount!!, expDate, expDesc) { error ->
+                                                onAddExpense(amount!!, expDate, expDesc) { error, savedOffline ->
                                                     if (error == null) {
                                                         expAmt = ""
                                                         expDesc = ""
                                                         expenseFormError = null
-                                                        showExpenseForm = false
+                                                        if (savedOffline) onDismiss() else showExpenseForm = false
                                                     } else {
                                                         expenseFormError = error
                                                     }
@@ -1338,6 +1355,15 @@ fun BudgetDetailsDialog(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text("Add Expense", fontWeight = FontWeight.Bold)
+                        }
+                        if (isOffline) {
+                            Text(
+                                "No internet. This data will be saved on your phone. It will sync when you're online.",
+                                color = MoneeColors.DangerRed,
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            )
                         }
                     }
 

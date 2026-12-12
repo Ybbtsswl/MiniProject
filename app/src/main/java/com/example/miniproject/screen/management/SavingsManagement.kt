@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -162,6 +163,7 @@ fun computeSavingGoalStatus(currentAmount: Double, targetAmount: Double, deadlin
 @Composable
 fun SavingsManagementScreen(
     vm: SavingsViewModel,
+    isOffline: Boolean = false,
     showMessage: (String) -> Unit,
     onAddGoal: () -> Unit,
 ) {
@@ -173,6 +175,8 @@ fun SavingsManagementScreen(
     var showCreateChallengeDialog by remember { mutableStateOf(false) }
     var inviteChallengeId by remember { mutableStateOf<String?>(null) }
     var groupContribChallengeId by remember { mutableStateOf<String?>(null) }
+    var groupInviteError by remember { mutableStateOf<String?>(null) }
+    var deletingChallenge by remember { mutableStateOf<GroupChallenge?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -339,6 +343,15 @@ fun SavingsManagementScreen(
                         fontWeight = FontWeight.Bold,
                         color = MoneeColors.Slate500,
                     )
+                        if (isOffline && vm.savingsGoals.isEmpty()) {
+                            Text(
+                                "No internet. This data will be saved on your phone. It will sync when you're online.",
+                                color = MoneeColors.DangerRed,
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            )
+                        }
                 }
 
                 items(vm.savingsGoals, key = { it.goalId }) { goal ->
@@ -355,15 +368,21 @@ fun SavingsManagementScreen(
             if (selectedCh != null) {
                 GroupChallengeDetailContent(
                     challenge = selectedCh,
+                    inviteError = groupInviteError,
                     onBack = { vm.selectedChallengeId = null },
                     onInvite = {
-                        if (selectedCh.ownerId == vm.currentUserId) {
+                        if (isOffline) {
+                            groupInviteError = "No internet. You cannot invite other users until you are online."
+                        } else if (selectedCh.ownerId == vm.currentUserId) {
+                            groupInviteError = null
                             inviteChallengeId = selectedCh.id
                         } else {
+                            groupInviteError = null
                             showMessage("Only the group owner can invite members.")
                         }
                     },
                     onContribute = { groupContribChallengeId = selectedCh.id },
+                    onRemove = { deletingChallenge = selectedCh },
                 )
             } else {
                 LazyColumn(
@@ -480,6 +499,18 @@ fun SavingsManagementScreen(
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
+                        }
+                    }
+
+                    if (isOffline && vm.groupChallenges.isEmpty()) {
+                        item {
+                            Text(
+                                "No internet. This data will be saved on your phone. It will sync when you're online.",
+                                color = MoneeColors.DangerRed,
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
 
@@ -630,6 +661,7 @@ fun SavingsManagementScreen(
         if (liveGoal != null) {
             SavingsGoalDetailsDialog(
                 goal = liveGoal,
+                isOffline = isOffline,
                 onDismiss = { detailsGoalId = null },
                 onAddContribution = { amount, date ->
                     scope.launch {
@@ -685,6 +717,7 @@ fun SavingsManagementScreen(
         if (liveCh != null) {
             GroupContributionDialog(
                 challengeName = liveCh.name,
+                isOffline = isOffline,
                 onDismiss = { groupContribChallengeId = null },
                 onSubmit = { amt ->
                     scope.launch {
@@ -698,6 +731,25 @@ fun SavingsManagementScreen(
                 },
             )
         }
+    }
+
+    deletingChallenge?.let { challenge ->
+        ConfirmDeleteDialog(
+            title = "Remove Group Challenge",
+            message = "Are you sure you want to remove \"${challenge.name}\" and its contribution history?",
+            onDismiss = { deletingChallenge = null },
+            onConfirm = {
+                scope.launch {
+                    vm.deleteGroupChallenge(challenge.id)
+                        .onSuccess {
+                            deletingChallenge = null
+                            vm.selectedChallengeId = null
+                            showMessage(it)
+                        }
+                        .onFailure { showMessage(it.message ?: "Unable to remove group challenge.") }
+                }
+            },
+        )
     }
 }
 
@@ -872,9 +924,11 @@ fun SavingsGoalCard(
 @Composable
 fun GroupChallengeDetailContent(
     challenge: GroupChallenge,
+    inviteError: String? = null,
     onBack: () -> Unit,
     onInvite: () -> Unit,
     onContribute: () -> Unit,
+    onRemove: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1043,6 +1097,32 @@ fun GroupChallengeDetailContent(
                     Spacer(Modifier.width(6.dp))
                     Text("Contribute", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
+                OutlinedButton(
+                    onClick = onRemove,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MoneeColors.DangerRed),
+                ) {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Remove", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        inviteError?.let { message ->
+            item {
+                Text(
+                    text = message,
+                    color = MoneeColors.DangerRed,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 
@@ -1455,7 +1535,13 @@ fun SavingsGoalFormDialog(
                                 contentColor = Color(0xFF202020),
                             ),
                     ) {
-                        Text(confirmText, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = confirmText,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
             }
@@ -1466,11 +1552,13 @@ fun SavingsGoalFormDialog(
 @Composable
 fun SavingsGoalDetailsDialog(
     goal: SavingGoal,
+    isOffline: Boolean = false,
     onDismiss: () -> Unit,
     onAddContribution: (Double, String) -> Unit,
 ) {
     var amt by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(LocalDate.now().toString()) }
+    var contributionError by remember { mutableStateOf<String?>(null) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1578,7 +1666,10 @@ fun SavingsGoalDetailsDialog(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     value = amt,
-                                    onValueChange = { amt = it },
+                                    onValueChange = {
+                                        amt = it
+                                        contributionError = null
+                                    },
                                     label = { Text("Amount (RM)") },
                                     keyboardOptions =
                                         KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1587,15 +1678,39 @@ fun SavingsGoalDetailsDialog(
                                 )
                                 MoneeDateField(
                                     value = date,
-                                    onDateSelected = { date = it },
+                                    onDateSelected = {
+                                        date = it
+                                        contributionError = null
+                                    },
                                     label = "Date",
                                     modifier = Modifier.weight(1f),
                                 )
                             }
+                            contributionError?.let { message ->
+                                Text(
+                                    text = message,
+                                    color = Color(0xFFE53935),
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                             Button(
                                 onClick = {
-                                    onAddContribution(amt.toDoubleOrNull() ?: 0.0, date)
-                                    amt = ""
+                                    val amount = amt.toDoubleOrNull()
+                                    when {
+                                        amount == null || !amount.isFinite() || amount <= 0.0 -> {
+                                            contributionError = "Enter a positive amount."
+                                        }
+                                        date.isBlank() -> {
+                                            contributionError = "Select a valid date."
+                                        }
+                                        else -> {
+                                            contributionError = null
+                                            onAddContribution(amount, date)
+                                            amt = ""
+                                            onDismiss()
+                                        }
+                                    }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp),
@@ -1606,6 +1721,15 @@ fun SavingsGoalDetailsDialog(
                                     ),
                             ) {
                                 Text("Add Contribution", fontWeight = FontWeight.Bold)
+                            }
+                            if (isOffline) {
+                                Text(
+                                    "No internet. This data will be saved on your phone. It will sync when you're online.",
+                                    color = Color(0xFFE53935),
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                )
                             }
                         }
                     }
@@ -1864,6 +1988,7 @@ fun InviteFriendsDialog(
 @Composable
 fun GroupContributionDialog(
     challengeName: String,
+    isOffline: Boolean = false,
     onDismiss: () -> Unit,
     onSubmit: (Double) -> Unit,
 ) {
@@ -1902,6 +2027,15 @@ fun GroupContributionDialog(
                     ) {
                         Text("Contribute", fontWeight = FontWeight.Bold)
                     }
+                }
+                if (isOffline) {
+                    Text(
+                        "No internet. This data is saved on your phone. It will sync when you're online.",
+                        color = Color(0xFFE53935),
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }

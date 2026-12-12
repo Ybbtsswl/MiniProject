@@ -145,4 +145,17 @@ class SavingGroupRepository {
                 Unit
             }
         }
+
+    suspend fun deleteGroup(groupId: String, ownerId: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                supabase.from("saving_groups").delete {
+                    filter {
+                        eq("group_id", groupId)
+                        eq("owner_id", ownerId)
+                    }
+                }
+                Unit
+            }
+        }
 }
