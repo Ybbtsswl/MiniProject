@@ -1097,19 +1097,22 @@ fun GroupChallengeDetailContent(
                     Spacer(Modifier.width(6.dp))
                     Text("Contribute", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
-                OutlinedButton(
+                Button(
                     onClick = onRemove,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.size(48.dp),
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MoneeColors.DangerRed),
+                    contentPadding = PaddingValues(0.dp),
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = MoneeColors.DangerRed,
+                            contentColor = Color.White,
+                        ),
                 ) {
                     Icon(
                         Icons.Default.Delete,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                     )
-                    Spacer(Modifier.width(4.dp))
-                    Text("Remove", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
