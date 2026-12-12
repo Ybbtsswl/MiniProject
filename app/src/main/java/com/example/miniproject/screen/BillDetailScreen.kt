@@ -85,13 +85,17 @@ fun SplitBillDetailScreen(
     onSettleBill: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    // After a status change: show feedback, then go back to the previous screen (both payer and participant).
+    // The list refreshes itself once the change has been saved (see SplitBillViewModel.finishSettle).
     val markPaid: (String) -> Unit = { id ->
         onSettleMember(id)
         Toast.makeText(context, savedMessage("Marked as paid"), Toast.LENGTH_LONG).show()
+        onBack()
     }
     val settleBill: () -> Unit = {
         onSettleBill()
         Toast.makeText(context, savedMessage("Bill marked as settled"), Toast.LENGTH_LONG).show()
+        onBack()
     }
 
     // The creator is the payer: they are saved as payerId on every item

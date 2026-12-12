@@ -118,6 +118,17 @@ class SplitBillViewModel(
         )
     }
 
+    // Name of a registered user (used to show a shared group's owner). Null when offline or not found.
+    private val nameCache = mutableMapOf<String, String>()
+
+    suspend fun userDisplayName(userId: String): String? {
+        nameCache[userId]?.let { return it }
+        if (!OfflineSync.isOnlineNow()) return null
+        return repo.searchUserById(userId).getOrNull()
+            ?.let { it["name"] ?: it["full_name"] }
+            ?.also { nameCache[userId] = it }
+    }
+
     fun clearSearch() {
         _uiState.value = _uiState.value.copy(
             searchedUser = null,
@@ -765,6 +776,12 @@ class SplitBillViewModel(
         }
     }
 
+    // After a settle: reload the list so the new status shows as soon as the user is back on it
+    private fun finishSettle(onDone: () -> Unit) {
+        lastUserId?.let { loadBills(it, lastMonth) }
+        onDone()
+    }
+
     fun settleMember(
         billId: String,
         memberId: String,
@@ -778,7 +795,7 @@ class SplitBillViewModel(
                 if (actorId != null && OfflineSync.ready) {
                     OfflineSync.queueSettleMember(actorId, billId, memberId, now)
                 }
-                onDone()
+                finishSettle(onDone)
                 return@launch
             }
 
@@ -808,14 +825,14 @@ class SplitBillViewModel(
                     }
                 }
                 OfflineSync.markReachable(true)
-                onDone()
+                finishSettle(onDone)
             } catch (e: Exception) {
                 if (OfflineSync.isNetworkError(e)) {
                     OfflineSync.markReachable(false)
                     val actorId = currentUserId ?: _uiState.value.bills.firstOrNull { it.splitBillId == billId }?.userId
                     if (actorId != null && OfflineSync.ready) {
                         OfflineSync.queueSettleMember(actorId, billId, memberId, now)
-                        onDone()
+                        finishSettle(onDone)
                         return@launch
                     }
                 }
@@ -833,7 +850,7 @@ class SplitBillViewModel(
                 if (actorId != null && OfflineSync.ready) {
                     OfflineSync.queueSettleBill(actorId, billId, now)
                 }
-                onDone()
+                finishSettle(onDone)
                 return@launch
             }
 
@@ -843,14 +860,14 @@ class SplitBillViewModel(
                 unpaid.forEach { repo.markAsPaid(it.splitAllocationId, now).getOrThrow() }
                 repo.updateStatus(billId, "SETTLED").getOrThrow()
                 OfflineSync.markReachable(true)
-                onDone()
+                finishSettle(onDone)
             } catch (e: Exception) {
                 if (OfflineSync.isNetworkError(e)) {
                     OfflineSync.markReachable(false)
                     val actorId = currentUserId ?: _uiState.value.bills.firstOrNull { it.splitBillId == billId }?.userId
                     if (actorId != null && OfflineSync.ready) {
                         OfflineSync.queueSettleBill(actorId, billId, now)
-                        onDone()
+                        finishSettle(onDone)
                         return@launch
                     }
                 }

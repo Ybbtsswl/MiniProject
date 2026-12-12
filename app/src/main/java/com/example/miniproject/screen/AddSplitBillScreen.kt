@@ -289,8 +289,14 @@ fun AddSplitBillScreen(
     fun selectGroup(groupId: String, groupName: String, announce: Boolean = true) {
         scope.launch {
             viewModel.loadGroupMembers(groupId, userId).onSuccess { saved ->
-                val people = saved
-                    .filter { it.userId != userId }
+                // A group shared by a friend: its owner is not in the member list, so add them too
+                val ownerId = uiState.groups.find { it.groupId == groupId }?.userId
+                    ?.takeIf { it.isNotEmpty() && it != userId }
+                val owner = ownerId?.let {
+                    TempParticipant(it, viewModel.userDisplayName(it) ?: "Group owner", true, it)
+                }
+                val people = listOfNotNull(owner) + saved
+                    .filter { it.userId != userId && it.userId != ownerId }
                     .map { m ->
                         if (m.userId != null) TempParticipant(m.userId, m.name, true, m.userId)
                         else TempParticipant("n_${m.groupMemberId}", m.name, false)
@@ -610,23 +616,26 @@ fun AddSplitBillScreen(
                                         DropdownMenuItem(
                                             text = {
                                                 Text(
-                                                    group.name,
+                                                    // groups shared by a friend can be used but not changed
+                                                    group.name + if (group.userId != userId) " (shared)" else "",
                                                     fontWeight = if (group.groupId == selectedGroupId) FontWeight.SemiBold else FontWeight.Normal
                                                 )
                                             },
-                                            trailingIcon = {
-                                                IconButton(
-                                                    onClick = {
-                                                        viewModel.deleteGroup(group.groupId, userId)
-                                                        if (group.groupId == selectedGroupId) {
-                                                            selectedGroupId = ""
-                                                            selectedGroup = ""
-                                                        }
-                                                        Toast.makeText(context, savedMessage("Group deleted"), Toast.LENGTH_LONG).show()
-                                                    },
-                                                    modifier = Modifier.size(28.dp)
-                                                ) {
-                                                    Icon(Icons.Default.Close, "Delete group", tint = MoneeMuted, modifier = Modifier.size(16.dp))
+                                            trailingIcon = if (group.userId != userId) null else {
+                                                {
+                                                    IconButton(
+                                                        onClick = {
+                                                            viewModel.deleteGroup(group.groupId, userId)
+                                                            if (group.groupId == selectedGroupId) {
+                                                                selectedGroupId = ""
+                                                                selectedGroup = ""
+                                                            }
+                                                            Toast.makeText(context, savedMessage("Group deleted"), Toast.LENGTH_LONG).show()
+                                                        },
+                                                        modifier = Modifier.size(28.dp)
+                                                    ) {
+                                                        Icon(Icons.Default.Close, "Delete group", tint = MoneeMuted, modifier = Modifier.size(16.dp))
+                                                    }
                                                 }
                                             },
                                             onClick = {
@@ -1165,7 +1174,7 @@ fun ManageGroupDialog(
                                     contentAlignment = Alignment.Center
                                 ) { CircularProgressIndicator(color = MoneeYellow) }
 
-                                uiState.groups.isEmpty() -> Box(
+                                uiState.groups.none { it.userId == currentUserId } -> Box(
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -1177,7 +1186,8 @@ fun ManageGroupDialog(
                                 }
 
                                 else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    uiState.groups.forEach { g ->
+                                    // only your own groups can be edited
+                                    uiState.groups.filter { it.userId == currentUserId }.forEach { g ->
                                         val count = groupMembers[g.groupId]?.size
                                         Card(
                                             modifier = Modifier
