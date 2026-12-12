@@ -1,22 +1,26 @@
 package com.example.miniproject.screen
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,10 +31,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.example.miniproject.data.Category
+import com.example.miniproject.ui.theme.MoneeBorder
 import com.example.miniproject.ui.theme.MoneeChip
+import com.example.miniproject.ui.theme.MoneeGradientButton
 import com.example.miniproject.ui.theme.MoneeInk
 import com.example.miniproject.ui.theme.MoneeMuted
+import com.example.miniproject.ui.theme.moneeFieldColors
 
 /** Shared category picker used by Expenses and Budget Management. */
 @Composable
@@ -79,121 +87,122 @@ fun CategorySelector(
     }
 }
 
-/** Small reusable form for creating a user-owned Supabase category. */
+// Shared white "Add category" dialog used for expenses, income, and budget management (name max 30 characters)
+private val CATEGORY_ICONS = listOf(
+    "💰", "🍜", "🚌", "🛍️", "🛒", "📄", "🎬", "🏠", "💊", "🎓", "✈️", "🎁", "💼", "📈"
+)
+
+/** Reusable form for creating a user-owned category in Expenses, Income, and Budget Management. */
 @Composable
 fun AddCategoryDialog(
+    title: String = "Add category",
     isSaving: Boolean,
     error: String?,
     onDismiss: () -> Unit,
     onSave: (name: String, icon: String) -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
-    var icon by remember { mutableStateOf("🏷️") }
+    var icon by remember { mutableStateOf(CATEGORY_ICONS.first()) }
+    var nameError by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
-        onDismissRequest = { if (!isSaving) onDismiss() },
-        title = { Text("Add Category", color = MoneeInk, fontWeight = FontWeight.Bold) },
-        text = {
-            Column {
+    Dialog(onDismissRequest = { if (!isSaving) onDismiss() }) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            border = BorderStroke(1.dp, MoneeBorder)
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
                 Text(
-                    "This category will be available in Expenses and Budget Management.",
-                    color = MoneeMuted,
-                    fontSize = 13.sp,
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MoneeInk
                 )
-                Spacer(Modifier.height(14.dp))
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = icon,
-                        onValueChange = { icon = it.take(4) },
-                        label = { Text("Icon") },
-                        singleLine = true,
-                        modifier = Modifier.width(92.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text("Category name") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                error?.let {
-                    Spacer(Modifier.height(8.dp))
-                    Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isSaving) { Text("Cancel") }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onSave(name, icon) },
-                enabled = !isSaving && name.isNotBlank(),
-            ) {
-                Text(if (isSaving) "Saving..." else "Add")
-            }
-        },
-        containerColor = Color.White
-    )
-}
+                Spacer(modifier = Modifier.height(16.dp))
 
-/** Income-only category form. The saved row is inserted into income_categories. */
-@Composable
-fun AddIncomeCategoryDialog(
-    isSaving: Boolean,
-    error: String?,
-    onDismiss: () -> Unit,
-    onSave: (name: String, icon: String) -> Unit,
-) {
-    var name by remember { mutableStateOf("") }
-    var icon by remember { mutableStateOf("🏷️") }
-
-    AlertDialog(
-        onDismissRequest = { if (!isSaving) onDismiss() },
-        title = { Text("Add Category", color = MoneeInk, fontWeight = FontWeight.Bold) },
-        text = {
-            Column {
-                Text(
-                    "This category will be available for your income records.",
-                    color = MoneeMuted,
-                    fontSize = 13.sp,
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = {
+                        if (it.length <= 30) {
+                            name = it
+                            nameError = null
+                        } else {
+                            nameError = "Category name cannot exceed 30 characters"
+                        }
+                    },
+                    label = { Text("Category name") },
+                    singleLine = true,
+                    enabled = !isSaving,
+                    isError = nameError != null,
+                    supportingText = {
+                        if (nameError != null) {
+                            Text(nameError ?: "", color = MaterialTheme.colorScheme.error)
+                        } else {
+                            Text("${name.length}/30")
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = moneeFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(14.dp))
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = icon,
-                        onValueChange = { icon = it.take(4) },
-                        label = { Text("Icon") },
-                        singleLine = true,
-                        modifier = Modifier.width(92.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it.take(20) },
-                        label = { Text("Category name") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
+
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = icon,
+                    onValueChange = { icon = it.trim().take(4) },
+                    label = { Text("Emoji icon") },
+                    placeholder = { Text("Choose or type an emoji") },
+                    singleLine = true,
+                    enabled = !isSaving,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = moneeFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("Suggestions", fontSize = 12.sp, color = MoneeMuted)
+                Spacer(modifier = Modifier.height(6.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(CATEGORY_ICONS) { emoji ->
+                        MoneeChip(
+                            selected = icon == emoji,
+                            onClick = { icon = emoji },
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Text(emoji, fontSize = 18.sp) }
+                    }
                 }
+
                 error?.let {
-                    Spacer(Modifier.height(8.dp))
-                    Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        enabled = !isSaving,
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(50.dp),
+                        border = BorderStroke(1.dp, MoneeBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MoneeInk)
+                    ) { Text("Cancel") }
+                    MoneeGradientButton(
+                        onClick = {
+                            val trimmed = name.trim()
+                            when {
+                                trimmed.isEmpty() -> nameError = "Category name is required"
+                                trimmed.length > 30 -> nameError = "Category name cannot exceed 30 characters"
+                                else -> onSave(trimmed, icon)
+                            }
+                        },
+                        enabled = !isSaving,
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Text(if (isSaving) "Saving..." else "Save", fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isSaving) { Text("Cancel") }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onSave(name, icon) },
-                enabled = !isSaving && name.trim().isNotEmpty(),
-            ) {
-                Text(if (isSaving) "Saving..." else "Add")
-            }
-        },
-    )
+        }
+    }
 }

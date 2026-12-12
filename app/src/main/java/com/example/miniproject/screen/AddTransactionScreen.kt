@@ -27,7 +27,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1032,7 +1031,7 @@ fun AddTransactionScreen(
 
 
     if (showAddIncomeCategory) {
-        CategoryNameDialog(
+        AddCategoryDialog(
             title = "Add income category",
             isSaving = isSavingIncomeCategory,
             error = incomeCategorySaveError,
@@ -1064,7 +1063,7 @@ fun AddTransactionScreen(
         )
     }
     if (showAddCategory) {
-        CategoryNameDialog(
+        AddCategoryDialog(
             title = "Add category",
             isSaving = isSavingCategory,
             error = categorySaveError,
@@ -1092,120 +1091,6 @@ fun AddTransactionScreen(
                 }
             },
         )
-    }
-}
-
-// White "add category" dialog used for both expense and income categories (name max 30 characters)
-private val CATEGORY_ICONS = listOf(
-    "💰", "🍜", "🚌", "🛍️", "🛒", "📄", "🎬", "🏠", "💊", "🎓", "✈️", "🎁", "💼", "📈"
-)
-
-@Composable
-private fun CategoryNameDialog(
-    title: String,
-    isSaving: Boolean,
-    error: String?,
-    onDismiss: () -> Unit,
-    onSave: (String, String) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var icon by remember { mutableStateOf(CATEGORY_ICONS.first()) }
-    var nameError by remember { mutableStateOf<String?>(null) }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White),
-            border = androidx.compose.foundation.BorderStroke(1.dp, MoneeBorder)
-        ) {
-            Column(modifier = Modifier.padding(20.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MoneeInk)
-                Spacer(modifier = Modifier.height(16.dp))
-
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = {
-                        if (it.length <= 30) {
-                            name = it
-                            nameError = null
-                        } else {
-                            nameError = "Category name cannot exceed 30 characters"
-                        }
-                    },
-                    label = { Text("Category name") },
-                    singleLine = true,
-                    enabled = !isSaving,
-                    isError = nameError != null,
-                    supportingText = {
-                        if (nameError != null) {
-                            Text(nameError ?: "", color = MaterialTheme.colorScheme.error)
-                        } else {
-                            Text("${name.length}/30")
-                        }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = moneeFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = icon,
-                    onValueChange = { icon = it.trim().take(4) },
-                    label = { Text("Emoji icon") },
-                    placeholder = { Text("Choose or type an emoji") },
-                    singleLine = true,
-                    enabled = !isSaving,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = moneeFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text("Suggestions", fontSize = 12.sp, color = MoneeMuted)
-                Spacer(modifier = Modifier.height(6.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(CATEGORY_ICONS) { emoji ->
-                        MoneeChip(
-                            selected = icon == emoji,
-                            onClick = { icon = emoji },
-                            shape = RoundedCornerShape(12.dp)
-                        ) { Text(emoji, fontSize = 18.sp) }
-                    }
-                }
-
-                error?.let {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
-
-                Spacer(modifier = Modifier.height(20.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        enabled = !isSaving,
-                        modifier = Modifier.weight(1f).height(48.dp),
-                        shape = RoundedCornerShape(50.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MoneeBorder),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MoneeInk)
-                    ) { Text("Cancel") }
-                    MoneeGradientButton(
-                        onClick = {
-                            val trimmed = name.trim()
-                            when {
-                                trimmed.isEmpty() -> nameError = "Category name is required"
-                                trimmed.length > 30 -> nameError = "Category name cannot exceed 30 characters"
-                                else -> onSave(trimmed, icon)
-                            }
-                        },
-                        enabled = !isSaving,
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    ) {
-                        Text(if (isSaving) "Saving..." else "Save", fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
     }
 }
 

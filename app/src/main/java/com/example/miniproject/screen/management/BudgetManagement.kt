@@ -859,6 +859,7 @@ fun AddBudgetScreen(
 
     if (showAddCategory) {
         AddCategoryDialog(
+            title = "Add category",
             isSaving = isSavingCategory,
             error = addCategoryError,
             onDismiss = { if (!isSavingCategory) showAddCategory = false },
@@ -866,6 +867,8 @@ fun AddBudgetScreen(
                 val ownerId = userId
                 if (ownerId == null) {
                     addCategoryError = "Please sign in before adding a category."
+                } else if (categoryName.trim().length > 30) {
+                    addCategoryError = "Category name must be 30 characters or fewer."
                 } else {
                     isSavingCategory = true
                     addCategoryError = null
@@ -874,6 +877,7 @@ fun AddBudgetScreen(
                         result
                             .onSuccess {
                                 selectedCategoryId = it.categoryId
+                                selectionError = null
                                 showAddCategory = false
                             }
                             .onFailure {
