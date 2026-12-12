@@ -1,6 +1,7 @@
 package com.example.miniproject.screen
 
 import android.widget.Toast
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.platform.LocalContext
@@ -81,6 +82,123 @@ data class ExpenseItemState(
 // forceOffline is for results already known to be queued (e.g. a bill with a temporary "local-" id).
 internal fun savedMessage(done: String, forceOffline: Boolean = false): String =
     if (forceOffline || !OfflineSync.isOnlineNow()) "$done offline. It will sync when you're back online" else done
+
+// A section title with a small (i) icon: press and hold it to read a short hint
+@Composable
+internal fun HintTitle(
+    text: String,
+    hint: String,
+    fontWeight: FontWeight = FontWeight.SemiBold,
+    fontSize: androidx.compose.ui.unit.TextUnit = 16.sp
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(text, fontSize = fontSize, fontWeight = fontWeight, color = MoneeInk)
+        InfoTip(title = text, message = hint)
+    }
+}
+
+// Splits totalUnits (cents, or hundredths of a percent) over the weights: whole units, the leftover goes to
+// the biggest remainders. All weights 0 = an equal split.
+private fun distribute(totalUnits: Long, weights: List<Double>): List<Long> {
+    if (weights.isEmpty()) return emptyList()
+    val sum = weights.sum()
+    val raw = if (sum > 0) weights.map { totalUnits * it / sum } else weights.map { totalUnits.toDouble() / weights.size }
+    val floors = raw.map { Math.floor(it).toLong() }
+    var left = totalUnits - floors.sum()
+    val result = floors.toMutableList()
+    for (i in raw.indices.sortedByDescending { raw[it] - floors[it] }) {
+        if (left <= 0) break
+        result[i] += 1
+        left--
+    }
+    return result
+}
+
+// One person's value was typed: the others share what is left of the total, in proportion to what they had
+// (base = their values before this edit started). Used for RM amounts (total = item total) and % (total = 100).
+private fun rebalance(
+    base: Map<String, Double>,
+    ids: List<String>,
+    changedId: String,
+    newValue: Double,
+    total: Double
+): Map<String, Double> {
+    val totalU = Math.round(total * 100)
+    val newU = Math.round(newValue * 100).coerceIn(0L, totalU)
+    val out = mutableMapOf(changedId to newU / 100.0)
+    val others = ids.filter { it != changedId }
+    if (others.isEmpty()) return out
+    val shares = distribute(totalU - newU, others.map { (base[it] ?: 0.0).coerceAtLeast(0.0) })
+    others.forEachIndexed { i, id -> out[id] = shares[i] / 100.0 }
+    return out
+}
+
+// The item price or quantity changed while splitting by RM amount: keep the same proportions on the new total
+private fun rescaleAmounts(st: ExpenseItemState): ExpenseItemState {
+    if (st.splitMode != "amount" || st.assignedMemberIds.isEmpty() || st.amounts.isEmpty()) return st
+    val ids = st.assignedMemberIds
+    val totalU = Math.round(st.item.amount * st.item.quantity * 100)
+    val shares = distribute(totalU, ids.map { st.amounts[it] ?: 0.0 })
+    return st.copy(amounts = ids.mapIndexed { i, id -> id to shares[i] / 100.0 }.toMap())
+}
+
+private fun trimmedNumber(v: Double, decimals: Int = 2): String =
+    String.format(java.util.Locale.US, "%.${decimals}f", v).trimEnd('0').trimEnd('.').ifEmpty { "0" }
+
+// SST / service charge: type a percentage of the subtotal, or the RM amount straight from the receipt
+@Composable
+private fun ChargeRow(
+    label: String,
+    subtotal: Double,
+    isAmount: Boolean,
+    onModeChange: (Boolean) -> Unit,
+    percentText: String,
+    onPercentChange: (String) -> Unit,
+    amountText: String,
+    onAmountChange: (String) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MoneeChip(selected = !isAmount, onClick = { onModeChange(false) }) { Text("%", fontSize = 13.sp) }
+                MoneeChip(selected = isAmount, onClick = { onModeChange(true) }) { Text("RM", fontSize = 13.sp) }
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        if (isAmount) {
+            val amt = amountText.toDoubleOrNull() ?: 0.0
+            OutlinedTextField(
+                value = amountText,
+                onValueChange = { if (it.matches(DECIMAL_REGEX)) onAmountChange(it) },
+                modifier = Modifier.fillMaxWidth(),
+                prefix = { Text("RM ") },
+                singleLine = true,
+                supportingText = {
+                    Text(if (subtotal > 0) "= ${trimmedNumber(amt / subtotal * 100.0)}% of the subtotal" else "Add items first")
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                colors = moneeFieldColors()
+            )
+        } else {
+            val pct = percentText.toDoubleOrNull() ?: 0.0
+            OutlinedTextField(
+                value = percentText,
+                onValueChange = { if (it.matches(DECIMAL_REGEX)) onPercentChange(it) },
+                modifier = Modifier.fillMaxWidth(),
+                suffix = { Text("%") },
+                singleLine = true,
+                supportingText = { Text("= RM %.2f".format(subtotal * pct / 100.0)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                colors = moneeFieldColors()
+            )
+        }
+    }
+}
 
 private fun itemShares(st: ExpenseItemState): Map<String, Double> {
     val ids = st.assignedMemberIds
@@ -173,6 +291,11 @@ fun AddSplitBillScreen(
     var expenseItems by remember { mutableStateOf(listOf<ExpenseItemState>()) }
     var sstPercent by remember { mutableStateOf("6") }
     var serviceChargePercent by remember { mutableStateOf("10") }
+    // each charge can be a % of the subtotal or a fixed RM amount
+    var sstIsAmount by remember { mutableStateOf(false) }
+    var sstAmountText by remember { mutableStateOf("") }
+    var serviceIsAmount by remember { mutableStateOf(false) }
+    var serviceAmountText by remember { mutableStateOf("") }
     var scanNotes by remember { mutableStateOf<List<String>>(emptyList()) }
     var scanError by remember { mutableStateOf<String?>(null) }
 
@@ -278,8 +401,23 @@ fun AddSplitBillScreen(
 
         // Use the receipt's own tax figures (0 when it has none) so the total matches the receipt
         fun pctText(d: Double) = if (d % 1.0 == 0.0) d.toInt().toString() else d.toString()
-        sstPercent = pctText(r.sstPercent ?: 0.0)
-        serviceChargePercent = pctText(r.serviceChargePercent ?: 0.0)
+        // a percentage when the receipt shows one, otherwise the RM amount it printed
+        val receiptSst = r.sstAmount ?: 0.0
+        if (r.sstPercent == null && receiptSst > 0.0) {
+            sstIsAmount = true
+            sstAmountText = String.format(java.util.Locale.US, "%.2f", receiptSst)
+        } else {
+            sstIsAmount = false
+            sstPercent = pctText(r.sstPercent ?: 0.0)
+        }
+        val receiptService = r.serviceChargeAmount ?: 0.0
+        if (r.serviceChargePercent == null && receiptService > 0.0) {
+            serviceIsAmount = true
+            serviceAmountText = String.format(java.util.Locale.US, "%.2f", receiptService)
+        } else {
+            serviceIsAmount = false
+            serviceChargePercent = pctText(r.serviceChargePercent ?: 0.0)
+        }
 
         scanNotes = r.warnings + "Assign each item to the people who shared it, then check the amounts."
         Toast.makeText(context, "Receipt scanned. Please review the details", Toast.LENGTH_SHORT).show()
@@ -320,8 +458,12 @@ fun AddSplitBillScreen(
 
     // Totals
     val subtotal = expenseItems.sumOf { it.item.amount * it.item.quantity }
-    val sstAmount = subtotal * (sstPercent.toDoubleOrNull() ?: 0.0) / 100
-    val serviceChargeAmount = subtotal * (serviceChargePercent.toDoubleOrNull() ?: 0.0) / 100
+    val sstAmount =
+        if (sstIsAmount) (sstAmountText.toDoubleOrNull() ?: 0.0)
+        else subtotal * (sstPercent.toDoubleOrNull() ?: 0.0) / 100
+    val serviceChargeAmount =
+        if (serviceIsAmount) (serviceAmountText.toDoubleOrNull() ?: 0.0)
+        else subtotal * (serviceChargePercent.toDoubleOrNull() ?: 0.0) / 100
     val totalAmount = subtotal + sstAmount + serviceChargeAmount
 
     // Spread SST + service charge proportionally across every share
@@ -565,7 +707,7 @@ fun AddSplitBillScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Participants", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            HintTitle("Participants", "Everyone sharing this bill. You are always included. Pick a saved group or tap Add people.")
                             TextButton(onClick = {
                                 dialogStart = ManageStart.ADD_PEOPLE
                                 showManageDialog = true
@@ -665,7 +807,7 @@ fun AddSplitBillScreen(
 
                 item {
                     Column {
-                        Text("Expense Items", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        HintTitle("Expense Items", "Add each item with its price and quantity, then choose who shares it and how.")
                         Spacer(modifier = Modifier.height(8.dp))
 
                         expenseItems.forEachIndexed { index, itemState ->
@@ -712,34 +854,39 @@ fun AddSplitBillScreen(
 
                 item {
                     Column {
-                        Text("Tax & Charges", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        HintTitle("Tax & Charges", "SST and service charge are added on top of the subtotal and shared in proportion to each person's items. Enter each as a % or as the RM amount printed on the receipt.")
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("SST (%)")
-                            OutlinedTextField(
-                                value = sstPercent,
-                                onValueChange = { if (it.matches(DECIMAL_REGEX)) sstPercent = it },
-                                modifier = Modifier.width(100.dp),
-                                suffix = { Text("%") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                colors = moneeFieldColors()
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Service Charge (%)")
-                            OutlinedTextField(
-                                value = serviceChargePercent,
-                                onValueChange = { if (it.matches(DECIMAL_REGEX)) serviceChargePercent = it },
-                                modifier = Modifier.width(100.dp),
-                                suffix = { Text("%") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                colors = moneeFieldColors()
-                            )
-                        }
+                        ChargeRow(
+                            label = "SST",
+                            subtotal = subtotal,
+                            isAmount = sstIsAmount,
+                            onModeChange = { toAmount ->
+                                // keep the same charge when switching between % and RM
+                                if (toAmount && !sstIsAmount) sstAmountText = trimmedNumber(sstAmount)
+                                if (!toAmount && sstIsAmount && subtotal > 0) sstPercent = trimmedNumber(sstAmount / subtotal * 100.0, 4)
+                                sstIsAmount = toAmount
+                            },
+                            percentText = sstPercent,
+                            onPercentChange = { sstPercent = it },
+                            amountText = sstAmountText,
+                            onAmountChange = { sstAmountText = it }
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        ChargeRow(
+                            label = "Service Charge",
+                            subtotal = subtotal,
+                            isAmount = serviceIsAmount,
+                            onModeChange = { toAmount ->
+                                if (toAmount && !serviceIsAmount) serviceAmountText = trimmedNumber(serviceChargeAmount)
+                                if (!toAmount && serviceIsAmount && subtotal > 0) serviceChargePercent = trimmedNumber(serviceChargeAmount / subtotal * 100.0, 4)
+                                serviceIsAmount = toAmount
+                            },
+                            percentText = serviceChargePercent,
+                            onPercentChange = { serviceChargePercent = it },
+                            amountText = serviceAmountText,
+                            onAmountChange = { serviceAmountText = it }
+                        )
                     }
                 }
 
@@ -783,7 +930,7 @@ fun AddSplitBillScreen(
                             border = BorderStroke(1.dp, MoneeBorder)
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
-                                Text("Who pays what", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                HintTitle("Who pays what", "Each person's total including their part of SST and service charge. \"Not assigned yet\" means some items have nobody chosen.")
                                 Text(
                                     "Each person's share, including SST and service charge",
                                     style = MaterialTheme.typography.bodySmall,
@@ -1040,7 +1187,7 @@ fun ManageGroupDialog(
                 when (page) {
                     // ===== Search & add a registered user, or add a guest =====
                     ManagePage.ADD_PEOPLE -> {
-                        Text("Search Registered User", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+                        HintTitle("Search Registered User", "Find a Monee user by their User ID. Needs internet.", FontWeight.Medium)
                         Spacer(modifier = Modifier.height(8.dp))
 
                         OutlinedTextField(
@@ -1105,7 +1252,7 @@ fun ManageGroupDialog(
                         HorizontalDivider(color = MoneeBorder)
                         Spacer(modifier = Modifier.height(16.dp))
 
-                        Text("Add Guest (No Account)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+                        HintTitle("Add Guest (No Account)", "For someone without the app. Guests are counted in the split but cannot see the bill themselves.", FontWeight.Medium)
                         Spacer(modifier = Modifier.height(8.dp))
 
                         OutlinedTextField(
@@ -1159,7 +1306,7 @@ fun ManageGroupDialog(
                     ManagePage.EDIT_GROUP -> {
                         val group = editingGroup
                         if (group == null) {
-                            Text("Your Saved Groups", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+                            HintTitle("Your Saved Groups", "Groups you created. Groups shared with you can be used but not edited.", FontWeight.Medium)
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 "Tap a group to change its name or people.",
@@ -1434,6 +1581,11 @@ fun ExpenseItemCard(
     }
     var quantityText by remember(itemId) { mutableStateOf(itemState.item.quantity.toString()) }
 
+    // Which person's box is being typed in (its text is kept as typed), and everyone's values when that edit began
+    var editingId by remember(itemId) { mutableStateOf<String?>(null) }
+    var editText by remember(itemId) { mutableStateOf("") }
+    var baseValues by remember(itemId) { mutableStateOf<Map<String, Double>>(emptyMap()) }
+
     val assignees = itemState.assignedMemberIds
     val itemTotal = itemState.item.amount * itemState.item.quantity
 
@@ -1453,7 +1605,7 @@ fun ExpenseItemCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Item", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+                HintTitle("Item", "Equal: everyone shares the same. Percent or Amount: change one person and the others adjust automatically so the total still matches.")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("RM %.2f".format(itemTotal), fontWeight = FontWeight.Medium)
                     Spacer(modifier = Modifier.width(8.dp))
@@ -1482,7 +1634,7 @@ fun ExpenseItemCard(
                     onValueChange = { text ->
                         if (text.matches(DECIMAL_REGEX)) {
                             amountText = text
-                            onUpdate(itemState.copy(item = itemState.item.copy(amount = text.toDoubleOrNull() ?: 0.0)))
+                            onUpdate(rescaleAmounts(itemState.copy(item = itemState.item.copy(amount = text.toDoubleOrNull() ?: 0.0))))
                         }
                     },
                     label = { Text("Unit price") },
@@ -1499,7 +1651,7 @@ fun ExpenseItemCard(
                         if (text.all { it.isDigit() } && text.length <= 3) {
                             quantityText = text
                             val q = text.toIntOrNull()?.coerceAtLeast(1) ?: 1
-                            onUpdate(itemState.copy(item = itemState.item.copy(quantity = q)))
+                            onUpdate(rescaleAmounts(itemState.copy(item = itemState.item.copy(quantity = q))))
                         }
                     },
                     label = { Text("Qty") },
@@ -1625,10 +1777,9 @@ fun ExpenseItemCard(
                     val member = participants.find { it.id == memberId }
                     val amt = itemState.amounts[memberId] ?: 0.0
                     val pct = if (itemTotal > 0) amt / itemTotal * 100.0 else 0.0
-                    // Keyed on id only so typing "5." isn't overwritten by "5.00"
-                    var textValue by remember(itemId, memberId) {
-                        mutableStateOf(String.format("%.2f", amt))
-                    }
+                    // The box being typed in keeps its own text (so "5." stays); the others follow the rebalanced values
+                    val textValue =
+                        if (editingId == memberId) editText else String.format(java.util.Locale.US, "%.2f", amt)
 
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -1644,16 +1795,24 @@ fun ExpenseItemCard(
                                 value = textValue,
                                 onValueChange = { newText ->
                                     if (newText.matches(DECIMAL_REGEX)) {
-                                        textValue = newText
-                                        val newAmt = newText.toDoubleOrNull() ?: 0.0
-                                        onUpdate(
-                                            itemState.copy(
-                                                amounts = itemState.amounts + (memberId to newAmt)
-                                            )
+                                        if (editingId != memberId) {
+                                            baseValues = assignees.associateWith { itemState.amounts[it] ?: 0.0 }
+                                            editingId = memberId
+                                        }
+                                        editText = newText
+                                        // the others share what is left of the item total
+                                        val newAmts = rebalance(
+                                            baseValues, assignees, memberId,
+                                            newText.toDoubleOrNull() ?: 0.0, itemTotal
                                         )
+                                        onUpdate(itemState.copy(amounts = itemState.amounts + newAmts))
                                     }
                                 },
-                                modifier = Modifier.width(130.dp),
+                                isError = editingId == memberId &&
+                                        (editText.toDoubleOrNull() ?: 0.0) > itemTotal + 0.005,
+                                modifier = Modifier
+                                    .width(130.dp)
+                                    .onFocusChanged { if (!it.isFocused && editingId == memberId) editingId = null },
                                 prefix = { Text("RM ") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1694,10 +1853,7 @@ fun ExpenseItemCard(
                     val member = participants.find { it.id == memberId }
                     val pctValue = itemState.percentages[memberId] ?: 0.0
                     val amount = itemTotal * pctValue / 100.0
-                    // Keyed on id only so typing "5." isn't overwritten by "5.0"
-                    var textValue by remember(itemId, memberId) {
-                        mutableStateOf(String.format("%.1f", pctValue))
-                    }
+                    val textValue = if (editingId == memberId) editText else trimmedNumber(pctValue)
 
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -1713,16 +1869,23 @@ fun ExpenseItemCard(
                                 value = textValue,
                                 onValueChange = { newText ->
                                     if (newText.matches(DECIMAL_REGEX)) {
-                                        textValue = newText
-                                        val newPct = newText.toDoubleOrNull() ?: 0.0
-                                        onUpdate(
-                                            itemState.copy(
-                                                percentages = itemState.percentages + (memberId to newPct)
-                                            )
+                                        if (editingId != memberId) {
+                                            baseValues = assignees.associateWith { itemState.percentages[it] ?: 0.0 }
+                                            editingId = memberId
+                                        }
+                                        editText = newText
+                                        // the others share what is left of 100%
+                                        val newPcts = rebalance(
+                                            baseValues, assignees, memberId,
+                                            newText.toDoubleOrNull() ?: 0.0, 100.0
                                         )
+                                        onUpdate(itemState.copy(percentages = itemState.percentages + newPcts))
                                     }
                                 },
-                                modifier = Modifier.width(100.dp),
+                                isError = editingId == memberId && (editText.toDoubleOrNull() ?: 0.0) > 100.0,
+                                modifier = Modifier
+                                    .width(100.dp)
+                                    .onFocusChanged { if (!it.isFocused && editingId == memberId) editingId = null },
                                 suffix = { Text("%") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

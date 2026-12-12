@@ -71,9 +71,10 @@ fun AllSplitBillsScreen(
         Column(
             Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
                 .padding(horizontal = 20.dp)
         ) {
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             Box(Modifier.fillMaxWidth()) {
                 IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
@@ -85,14 +86,14 @@ fun AllSplitBillsScreen(
                 }
                 Text(
                     text = "All Split Bills",
-                    fontSize = 18.sp,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MoneeInk,
                     modifier = Modifier.align(Alignment.Center)
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
             OutlinedTextField(
                 value = query,
@@ -163,12 +164,19 @@ fun AllSplitBillsScreen(
                 }
 
                 else -> {
-                    Text(
-                        text = "${results.size} bill${if (results.size == 1) "" else "s"} · " +
-                                formatBillAmount(results.sumOf { it.totalAmount }),
-                        fontSize = 12.sp,
-                        color = MoneeMuted
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "${results.size} bill${if (results.size == 1) "" else "s"} · " +
+                                    formatBillAmount(results.sumOf { it.totalAmount }),
+                            fontSize = 12.sp,
+                            color = MoneeMuted
+                        )
+                        InfoTip(
+                            title = "All split bills",
+                            message = "Every bill from all months, newest first. Search by title, date (e.g. 2026-12), status or amount.",
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(8.dp))
 
