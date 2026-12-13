@@ -599,8 +599,20 @@ class SavingsViewModel : ViewModel() {
         lock.withLock {
             runCatching {
                 require(amount.isFinite() && amount > 0) { "Enter a positive amount." }
-                LocalDate.parse(date)
                 val old = records.first { it.goalId == goalId }
+                val contributionDate = LocalDate.parse(date)
+                val goalStart =
+                    LocalDate.parse(
+                        metadata(old.description)
+                            .optString("start", old.createdAt.take(10).ifBlank { LocalDate.now().toString() })
+                    )
+                val goalDeadline = LocalDate.parse(old.deadline)
+                require(!contributionDate.isBefore(goalStart)) {
+                    "Contribution date cannot be before the start date."
+                }
+                require(!contributionDate.isAfter(goalDeadline)) {
+                    "Contribution date cannot be after the deadline."
+                }
                 val meta = metadata(old.description)
                 val entries = meta.optJSONArray("contributions") ?: JSONArray()
                 entries.put(
@@ -626,6 +638,51 @@ class SavingsViewModel : ViewModel() {
                 result.getOrThrow()
                 load()
                 "Contribution saved."
+            }
+        }
+
+    suspend fun deleteSavingsContribution(
+        goalId: String,
+        contributionId: String,
+    ): Result<String> =
+        lock.withLock {
+            runCatching {
+                val old = records.first { it.goalId == goalId }
+                val meta = metadata(old.description)
+                val entries = meta.optJSONArray("contributions") ?: JSONArray()
+                var removedAmount = 0.0
+                var removed = false
+                for (index in entries.length() - 1 downTo 0) {
+                    val entry = entries.getJSONObject(index)
+                    if (entry.optString("id") == contributionId) {
+                        removedAmount = entry.optDouble("amount", 0.0)
+                        entries.remove(index)
+                        removed = true
+                        break
+                    }
+                }
+                require(removed) { "Contribution not found." }
+                meta.put("contributions", entries)
+                val updated =
+                    old.copy(
+                        currentAmount = (old.currentAmount - removedAmount).coerceAtLeast(0.0),
+                        description = meta.toString(),
+                    )
+                if (offlineNow()) {
+                    OfflineSync.saveLocalSavingGoal(userId(), updated)
+                    load()
+                    return@runCatching "Contribution deleted offline. It will sync when you are online."
+                }
+                val result = repository.saveGoal(updated, old)
+                if (result.isFailure && OfflineSync.isNetworkError(result.exceptionOrNull())) {
+                    OfflineSync.markReachable(false)
+                    OfflineSync.saveLocalSavingGoal(userId(), updated)
+                    load()
+                    return@runCatching "Contribution deleted offline. It will sync when you are online."
+                }
+                result.getOrThrow()
+                load()
+                "Contribution deleted successfully."
             }
         }
 

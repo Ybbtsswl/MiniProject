@@ -79,6 +79,7 @@ private fun FinanceManagementScreen(
     val online by OfflineSync.isOnline.collectAsState()
     var showAddBudget by rememberSaveable { mutableStateOf(false) }
     var showAddGoal by rememberSaveable { mutableStateOf(false) }
+    var showCreateChallenge by rememberSaveable { mutableStateOf(false) }
     var showCategoryInsights by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -145,13 +146,14 @@ private fun FinanceManagementScreen(
                 }
             },
             topBar = {
-                Row(
+                if (!(initialTab == MoneeTab.SAVINGS && showCreateChallenge)) {
+                    Row(
                     modifier =
                         Modifier.statusBarsPadding().fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
-                ) {
+                    ) {
                     IconButton(
                         onClick = {
                             when {
@@ -186,6 +188,7 @@ private fun FinanceManagementScreen(
                         color = MoneeColors.InkDark,
                     )
                     Spacer(Modifier.width(48.dp))
+                    }
                 }
             },
         ) { padding ->
@@ -228,6 +231,7 @@ private fun FinanceManagementScreen(
                                 isOffline = !online,
                                 showMessage = message,
                                 onAddGoal = { showAddGoal = true },
+                                onCreateChallengeScreenChange = { showCreateChallenge = it },
                             )
                         }
                     MoneeTab.ANALYTICS ->

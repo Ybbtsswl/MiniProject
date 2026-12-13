@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.DialogProperties
 import com.example.miniproject.ui.theme.MoneeBorder
 import com.example.miniproject.ui.theme.MoneeButtonBrush
@@ -166,6 +168,7 @@ fun SavingsManagementScreen(
     isOffline: Boolean = false,
     showMessage: (String) -> Unit,
     onAddGoal: () -> Unit,
+    onCreateChallengeScreenChange: (Boolean) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var editingGoal by remember { mutableStateOf<SavingGoal?>(null) }
@@ -177,6 +180,27 @@ fun SavingsManagementScreen(
     var groupContribChallengeId by remember { mutableStateOf<String?>(null) }
     var groupInviteError by remember { mutableStateOf<String?>(null) }
     var deletingChallenge by remember { mutableStateOf<GroupChallenge?>(null) }
+
+    if (showCreateChallengeDialog) {
+        CreateGroupChallengeScreen(
+            onBack = {
+                showCreateChallengeDialog = false
+                onCreateChallengeScreenChange(false)
+            },
+            onCreate = { name, target, start, dl ->
+                scope.launch {
+                    vm.createGroupChallenge(name, target, start, dl)
+                        .onSuccess {
+                            showCreateChallengeDialog = false
+                            onCreateChallengeScreenChange(false)
+                            showMessage(it)
+                        }
+                        .onFailure { showMessage(it.message ?: "Invalid input") }
+                }
+            },
+        )
+        return
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -476,29 +500,6 @@ fun SavingsManagementScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = MoneeColors.Slate500,
                             )
-                            Button(
-                                onClick = { showCreateChallengeDialog = true },
-                                shape = RoundedCornerShape(50),
-                                colors =
-                                    ButtonDefaults.buttonColors(
-                                        containerColor = MoneeColors.BrandYellow,
-                                        contentColor = Color(0xFF202020),
-                                    ),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                                modifier = Modifier.height(34.dp),
-                            ) {
-                                Icon(
-                                    Icons.Default.Add,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    "Create Challenge",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
                         }
                     }
 
@@ -591,7 +592,9 @@ fun SavingsManagementScreen(
         } // Content column
 
         // Personal goals use the same persistent bottom action as Expenses.
-        if (vm.savingsSubTab == SavingsSubTab.PERSONAL) {
+        if (vm.savingsSubTab == SavingsSubTab.PERSONAL ||
+            (vm.savingsSubTab == SavingsSubTab.GROUP && vm.selectedChallengeId == null)
+        ) {
             Box(
                 modifier =
                     Modifier.align(Alignment.BottomCenter)
@@ -603,11 +606,22 @@ fun SavingsManagementScreen(
                         .padding(top = 24.dp, bottom = 16.dp)
             ) {
                 MoneeGradientButton(
-                    onClick = onAddGoal,
+                    onClick = {
+                        if (vm.savingsSubTab == SavingsSubTab.PERSONAL) {
+                            onAddGoal()
+                        } else {
+                            showCreateChallengeDialog = true
+                            onCreateChallengeScreenChange(true)
+                        }
+                    },
                     modifier =
                         Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(56.dp),
                 ) {
-                    Text("+ Add Goal", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (vm.savingsSubTab == SavingsSubTab.PERSONAL) "+ Add Goal" else "+ Create Challenge",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }
@@ -674,24 +688,19 @@ fun SavingsManagementScreen(
                         }
                     }
                 },
+                onDeleteContribution = { contributionId ->
+                    scope.launch {
+                        try {
+                            vm.deleteSavingsContribution(liveGoal.goalId, contributionId)
+                                .onSuccess { }
+                                .onFailure { showMessage(it.message ?: "Unable to delete contribution.") }
+                        } catch (error: Exception) {
+                            showMessage(error.message ?: "Unable to delete contribution.")
+                        }
+                    }
+                },
             )
         }
-    }
-
-    if (showCreateChallengeDialog) {
-        CreateGroupChallengeDialog(
-            onDismiss = { showCreateChallengeDialog = false },
-            onCreate = { name, target, start, dl ->
-                scope.launch {
-                    vm.createGroupChallenge(name, target, start, dl)
-                        .onSuccess {
-                            showCreateChallengeDialog = false
-                            showMessage(it)
-                        }
-                        .onFailure { showMessage(it.message ?: "Invalid input") }
-                }
-            },
-        )
     }
 
     inviteChallengeId?.let { cid ->
@@ -701,13 +710,7 @@ fun SavingsManagementScreen(
                 challenge = liveCh,
                 users = vm.registeredUsers,
                 onDismiss = { inviteChallengeId = null },
-                onInvite = { u ->
-                    scope.launch {
-                        vm.inviteFriendToChallenge(liveCh.id, u)
-                            .onSuccess { showMessage(it) }
-                            .onFailure { showMessage(it.message ?: "Error") }
-                    }
-                },
+                onInvite = { u -> vm.inviteFriendToChallenge(liveCh.id, u) },
             )
         }
     }
@@ -1558,10 +1561,14 @@ fun SavingsGoalDetailsDialog(
     isOffline: Boolean = false,
     onDismiss: () -> Unit,
     onAddContribution: (Double, String) -> Unit,
+    onDeleteContribution: (String) -> Unit,
 ) {
     var amt by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(LocalDate.now().toString()) }
-    var contributionError by remember { mutableStateOf<String?>(null) }
+    var amountError by remember { mutableStateOf<String?>(null) }
+    var dateError by remember { mutableStateOf<String?>(null) }
+    var contributionToDelete by remember { mutableStateOf<SavingsContribution?>(null) }
+    var deleteMessage by remember { mutableStateOf<String?>(null) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1671,9 +1678,13 @@ fun SavingsGoalDetailsDialog(
                                     value = amt,
                                     onValueChange = {
                                         amt = it
-                                        contributionError = null
+                                        amountError = null
                                     },
                                     label = { Text("Amount (RM)") },
+                                    isError = amountError != null,
+                                    supportingText = amountError?.let { message ->
+                                        { Text(message, color = MoneeColors.DangerRed) }
+                                    },
                                     keyboardOptions =
                                         KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     singleLine = true,
@@ -1683,36 +1694,38 @@ fun SavingsGoalDetailsDialog(
                                     value = date,
                                     onDateSelected = {
                                         date = it
-                                        contributionError = null
+                                        dateError = null
                                     },
                                     label = "Date",
+                                    isError = dateError != null,
+                                    supportingText = dateError,
                                     modifier = Modifier.weight(1f),
-                                )
-                            }
-                            contributionError?.let { message ->
-                                Text(
-                                    text = message,
-                                    color = Color(0xFFE53935),
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                             Button(
                                 onClick = {
                                     val amount = amt.toDoubleOrNull()
-                                    when {
-                                        amount == null || !amount.isFinite() || amount <= 0.0 -> {
-                                            contributionError = "Enter a positive amount."
+                                    amountError =
+                                        if (amount == null || !amount.isFinite() || amount <= 0.0) {
+                                            "Enter a positive amount."
+                                        } else {
+                                            null
                                         }
-                                        date.isBlank() -> {
-                                            contributionError = "Select a valid date."
-                                        }
-                                        else -> {
-                                            contributionError = null
-                                            onAddContribution(amount, date)
+                                    val selectedDate = runCatching { LocalDate.parse(date) }.getOrNull()
+                                    val goalStart = runCatching { LocalDate.parse(goal.startDate) }.getOrNull()
+                                    val goalDeadline = runCatching { LocalDate.parse(goal.deadline) }.getOrNull()
+                                    dateError = when {
+                                        selectedDate == null -> "Select a valid date."
+                                        goalStart != null && selectedDate.isBefore(goalStart) ->
+                                            "Contribution date cannot be before the start date."
+                                        goalDeadline != null && selectedDate.isAfter(goalDeadline) ->
+                                            "Contribution date cannot be after the deadline."
+                                        else -> null
+                                    }
+                                    if (amountError == null && dateError == null) {
+                                            onAddContribution(amount!!, date)
                                             amt = ""
                                             onDismiss()
-                                        }
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
@@ -1748,30 +1761,103 @@ fun SavingsGoalDetailsDialog(
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(12.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    formatShortDate(c.date),
-                                    fontSize = 12.sp,
-                                    color = MoneeColors.Slate700,
-                                )
-                                Text(
-                                    "+${formatRM(c.amount)}",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MoneeColors.BrandDarkGold,
-                                )
+                                Column {
+                                    Text(
+                                        formatShortDate(c.date),
+                                        fontSize = 12.sp,
+                                        color = MoneeColors.Slate700,
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        "+${formatRM(c.amount)}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MoneeColors.BrandDarkGold,
+                                    )
+                                    Surface(
+                                        color = Color(0xFFE53935),
+                                        shape = RoundedCornerShape(7.dp),
+                                        modifier = Modifier.size(30.dp).clickable {
+                                            contributionToDelete = c
+                                        },
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Default.Delete,
+                                                contentDescription = "Delete contribution",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
                             }
+                        }
+                    }
+                    deleteMessage?.let { message ->
+                        Surface(
+                            color = Color(0xFFE8F5E9),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                message,
+                                color = Color(0xFF1B5E20),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            )
                         }
                     }
                 }
             }
         }
     }
+
+    contributionToDelete?.let { contribution ->
+        AlertDialog(
+            onDismissRequest = { contributionToDelete = null },
+            title = { Text("Delete Contribution") },
+            text = {
+                Text(
+                    "Remove ${formatRM(contribution.amount)} from your contribution history?"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        contributionToDelete = null
+                        deleteMessage = "Contribution deleted successfully."
+                        onDeleteContribution(contribution.id)
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = MoneeColors.DangerRed,
+                            contentColor = Color.White,
+                        ),
+                ) {
+                    Text("Confirm", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { contributionToDelete = null }) {
+                    Text("Cancel", color = MoneeColors.Slate700, fontWeight = FontWeight.SemiBold)
+                }
+            },
+        )
+    }
 }
 
 @Composable
-fun CreateGroupChallengeDialog(
-    onDismiss: () -> Unit,
+fun CreateGroupChallengeScreen(
+    onBack: () -> Unit,
     onCreate: (String, Double, String, String) -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
@@ -1779,14 +1865,30 @@ fun CreateGroupChallengeDialog(
     var start by remember { mutableStateOf(LocalDate.now().toString()) }
     var deadline by remember { mutableStateOf(LocalDate.now().plusMonths(6).toString()) }
     var nameError by remember { mutableStateOf<String?>(null) }
+    var targetError by remember { mutableStateOf<String?>(null) }
+    var startDateError by remember { mutableStateOf<String?>(null) }
+    var deadlineError by remember { mutableStateOf<String?>(null) }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(24.dp), color = MoneeColors.CardWhite) {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        shape = RoundedCornerShape(0.dp),
+        color = MoneeColors.CardWhite,
+    ) {
             Column(
-                modifier = Modifier.padding(20.dp),
+                modifier = Modifier.fillMaxSize().padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Create Group Challenge", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                    }
+                    Text(
+                        "Create Group Challenge",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = name,
                     onValueChange = {
@@ -1801,8 +1903,15 @@ fun CreateGroupChallengeDialog(
                 )
                 OutlinedTextField(
                     value = target,
-                    onValueChange = { target = it },
+                    onValueChange = {
+                        target = it
+                        targetError = null
+                    },
                     label = { Text("Shared Target (RM) *") },
+                    isError = targetError != null,
+                    supportingText = targetError?.let { message ->
+                        { Text(message, color = Color(0xFFE53935)) }
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -1810,14 +1919,25 @@ fun CreateGroupChallengeDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     MoneeDateField(
                         value = start,
-                        onDateSelected = { start = it },
+                        onDateSelected = {
+                            start = it
+                            startDateError = null
+                            deadlineError = null
+                        },
                         label = "Start Date",
+                        isError = startDateError != null,
+                        supportingText = startDateError,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     MoneeDateField(
                         value = deadline,
-                        onDateSelected = { deadline = it },
+                        onDateSelected = {
+                            deadline = it
+                            deadlineError = null
+                        },
                         label = "Deadline",
+                        isError = deadlineError != null,
+                        supportingText = deadlineError,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -1825,7 +1945,7 @@ fun CreateGroupChallengeDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.padding(top = 6.dp),
                 ) {
-                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
+                    OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) {
                         Text("Cancel", color = MoneeColors.Slate700)
                     }
                     Button(
@@ -1835,8 +1955,28 @@ fun CreateGroupChallengeDialog(
                                 name.length > 30 -> "Challenge name must be 30 characters or fewer."
                                 else -> null
                             }
-                            if (nameError == null) {
-                                onCreate(name, target.toDoubleOrNull() ?: 0.0, start, deadline)
+                            val parsedTarget = target.toDoubleOrNull()
+                            targetError = when {
+                                parsedTarget == null || !parsedTarget.isFinite() || parsedTarget <= 0.0 ->
+                                    "Enter a positive shared target."
+                                else -> null
+                            }
+                            val parsedStart = runCatching { LocalDate.parse(start) }.getOrNull()
+                            val parsedDeadline = runCatching { LocalDate.parse(deadline) }.getOrNull()
+                            startDateError = if (parsedStart == null) "Enter a valid start date." else null
+                            deadlineError = when {
+                                parsedDeadline == null -> "Enter a valid deadline."
+                                parsedStart != null && parsedDeadline.isBefore(parsedStart) ->
+                                    "Deadline must be on or after the start date."
+                                else -> null
+                            }
+                            if (
+                                nameError == null &&
+                                    targetError == null &&
+                                    startDateError == null &&
+                                    deadlineError == null
+                            ) {
+                                onCreate(name, parsedTarget!!, start, deadline)
                             }
                         },
                         modifier = Modifier.weight(1f),
@@ -1850,7 +1990,6 @@ fun CreateGroupChallengeDialog(
                     }
                 }
             }
-        }
     }
 }
 
@@ -1859,9 +1998,12 @@ fun InviteFriendsDialog(
     challenge: GroupChallenge,
     users: List<RegisteredUser>,
     onDismiss: () -> Unit,
-    onInvite: (RegisteredUser) -> Unit,
+    onInvite: suspend (RegisteredUser) -> Result<String>,
 ) {
     var query by remember { mutableStateOf("") }
+    var inviteMessage by remember { mutableStateOf<String?>(null) }
+    var inviteError by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val filtered =
         users.filter {
             it.name.contains(query, ignoreCase = true) ||
@@ -1962,7 +2104,19 @@ fun InviteFriendsDialog(
                                         )
                                     else ->
                                         Button(
-                                            onClick = { onInvite(u) },
+                                            onClick = {
+                                                scope.launch {
+                                                    onInvite(u)
+                                                        .onSuccess {
+                                                            inviteError = false
+                                                            inviteMessage = it
+                                                        }
+                                                        .onFailure {
+                                                            inviteError = true
+                                                            inviteMessage = it.message ?: "Unable to send invitation."
+                                                        }
+                                                }
+                                            },
                                             contentPadding =
                                                 PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                             modifier = Modifier.height(30.dp),
@@ -1983,6 +2137,21 @@ fun InviteFriendsDialog(
                         }
                     }
                 }
+                inviteMessage?.let { message ->
+                    Surface(
+                        color = if (inviteError) Color(0xFFFFEBEE) else Color(0xFFE8F5E9),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            message,
+                            color = if (inviteError) MoneeColors.DangerRed else Color(0xFF1B5E20),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                    }
+                }
             }
         }
     }
@@ -1996,6 +2165,7 @@ fun GroupContributionDialog(
     onSubmit: (Double) -> Unit,
 ) {
     var amt by remember { mutableStateOf("") }
+    var amountError by remember { mutableStateOf<String?>(null) }
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(24.dp), color = MoneeColors.CardWhite) {
             Column(
@@ -2009,8 +2179,15 @@ fun GroupContributionDialog(
                 )
                 OutlinedTextField(
                     value = amt,
-                    onValueChange = { amt = it },
+                    onValueChange = {
+                        amt = it
+                        amountError = null
+                    },
                     label = { Text("Contribution Amount (RM) *") },
+                    isError = amountError != null,
+                    supportingText = amountError?.let { message ->
+                        { Text(message, color = MoneeColors.DangerRed) }
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -2020,7 +2197,17 @@ fun GroupContributionDialog(
                         Text("Cancel", color = MoneeColors.Slate700)
                     }
                     Button(
-                        onClick = { onSubmit(amt.toDoubleOrNull() ?: 0.0) },
+                        onClick = {
+                            val amount = amt.toDoubleOrNull()
+                            amountError = when {
+                                amount == null || !amount.isFinite() || amount <= 0.0 ->
+                                    "Enter a positive amount."
+                                else -> null
+                            }
+                            if (amountError == null) {
+                                onSubmit(amount!!)
+                            }
+                        },
                         modifier = Modifier.weight(1f),
                         colors =
                             ButtonDefaults.buttonColors(
