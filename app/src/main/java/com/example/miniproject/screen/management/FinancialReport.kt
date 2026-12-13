@@ -438,17 +438,6 @@ fun AnalyticsReportsScreen(
                                 color = MoneeColors.InkDark,
                                 modifier = Modifier.weight(1f),
                             )
-                            IconButton(
-                                onClick = { showTrendFullscreen = true },
-                                modifier = Modifier.size(32.dp),
-                            ) {
-                                Icon(
-                                    Icons.Default.Fullscreen,
-                                    contentDescription = "View chart fullscreen",
-                                    tint = MoneeColors.Slate500,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
                         }
                         Spacer(Modifier.height(12.dp))
                         ComposeTrendLineChart(

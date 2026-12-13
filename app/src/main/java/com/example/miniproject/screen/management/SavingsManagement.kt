@@ -1285,8 +1285,8 @@ fun GroupChallengeDetailContent(
                             trackColor = MoneeColors.Slate100,
                         )
                     }
-                    Spacer(Modifier.width(10.dp))
                     if (m.isMe) {
+                        Spacer(Modifier.width(10.dp))
                         Surface(
                             color = Color(0xFFE8E1F7),
                             shape = RoundedCornerShape(10.dp),
@@ -1298,21 +1298,6 @@ fun GroupChallengeDetailContent(
                                     contentDescription = "Edit contribution",
                                     tint = Color(0xFF202020),
                                     modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                    } else if (m.userId.isNotBlank()) {
-                        Surface(
-                            color = MoneeColors.DangerRed,
-                            shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.size(38.dp).clickable { onRemoveMember(m) },
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Default.Delete,
-                                    contentDescription = "Remove member",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }

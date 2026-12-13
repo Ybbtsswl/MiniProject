@@ -49,7 +49,12 @@ class BudgetViewModel : ViewModel() {
         budgets =
             records
                 .filterNot { metadata(it.budgetName).optBoolean("archived") }
-                .map { row ->
+                .mapNotNull { row ->
+                    // A partially synced/legacy row must not crash the whole management page.
+                    // Invalid dates are ignored until the row can be repaired or synced again.
+                    val start = runCatching { LocalDate.parse(row.startDate) }.getOrNull()
+                    val end = runCatching { LocalDate.parse(row.endDate) }.getOrNull()
+                    if (start == null || end == null || end.isBefore(start)) return@mapNotNull null
                     val meta = metadata(row.budgetName)
                     val name = meta.optString("name", row.budgetName)
                     val category = meta.optString("category", name)
@@ -65,8 +70,8 @@ class BudgetViewModel : ViewModel() {
                         name,
                         row.amountLimit,
                         spent,
-                        LocalDate.parse(row.startDate),
-                        LocalDate.parse(row.endDate),
+                        start,
+                        end,
                         computeBudgetStatus(spent, row.amountLimit),
                         category = category,
                         expenses = matches.map { BudgetExpense(it.expenseId, it.description, it.amount, it.date) },
@@ -98,7 +103,12 @@ class BudgetViewModel : ViewModel() {
                 // management screen instead of displaying a fatal retry snackbar.
                 records = cached.orEmpty()
                 rebuildBudgets(uid)
-            } else throw error
+            } else {
+                // Keep the page usable if a remote row is malformed or a schema migration
+                // returned an unexpected value. The next successful sync will restore it.
+                records = cached.orEmpty()
+                rebuildBudgets(uid)
+            }
         }
     }
 
@@ -270,10 +280,13 @@ class BudgetViewModel : ViewModel() {
                     }
                 )
                 load()
-                val updated = budgets.first { it.budgetId == budgetId }
-                repository
-                    .updateTotalSpent(records.first { it.budgetId == budgetId }, updated.totalSpent)
-                    .getOrThrow()
+                val updated = budgets.firstOrNull { it.budgetId == budgetId }
+                val record = records.firstOrNull { it.budgetId == budgetId }
+                if (updated != null && record != null) {
+                    // Expense insertion already succeeded; failure to refresh the optional
+                    // summary column must not turn the Budget screen into a crash path.
+                    repository.updateTotalSpent(record, updated.totalSpent)
+                }
                 "Expense recorded."
             }
         }

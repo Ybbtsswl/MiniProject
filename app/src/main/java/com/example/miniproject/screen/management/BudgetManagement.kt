@@ -81,7 +81,12 @@ data class Budget(
         get() = amountLimit - totalSpent
 
     val usagePct: Double
-        get() = if (amountLimit > 0.0) (totalSpent / amountLimit) * 100.0 else 0.0
+        get() =
+            if (amountLimit.isFinite() && amountLimit > 0.0 && totalSpent.isFinite()) {
+                ((totalSpent / amountLimit) * 100.0).coerceAtLeast(0.0)
+            } else {
+                0.0
+            }
 }
 
 data class BudgetAlert(
@@ -92,7 +97,7 @@ data class BudgetAlert(
 )
 
 fun computeBudgetStatus(spent: Double, limit: Double): String {
-    if (limit <= 0.0) return "ACTIVE"
+    if (!spent.isFinite() || !limit.isFinite() || limit <= 0.0) return "ACTIVE"
     val pct = (spent / limit) * 100.0
     return when {
         pct >= 100.0 -> "EXCEEDED"
@@ -138,7 +143,9 @@ fun BudgetManagementScreen(
         ) {
             // Alert Banners
             if (visibleAlerts.isNotEmpty()) {
-                items(visibleAlerts, key = { it.id }) { alert ->
+                // Alerts and budget cards can refer to the same budget. Their keys must
+                // remain distinct or LazyColumn throws when an 80% alert first appears.
+                items(visibleAlerts, key = { "alert-${it.id}" }) { alert ->
                     Surface(
                         color = if (alert.isDanger) MoneeColors.DangerBg else MoneeColors.WarningBg,
                         shape = RoundedCornerShape(16.dp),
@@ -365,7 +372,7 @@ fun BudgetManagementScreen(
                     }
                 }
             } else {
-                items(vm.budgets, key = { it.budgetId }) { budget ->
+                items(vm.budgets, key = { "budget-${it.budgetId}" }) { budget ->
                     BudgetCardItem(
                         budget = budget,
                         onViewDetails = { detailsBudgetId = budget.budgetId },
@@ -454,6 +461,17 @@ fun BudgetManagementScreen(
                             vm.addExpenseToBudget(liveBudget.budgetId, amount, date, desc)
                                 .onSuccess {
                                     SupabaseClient.instance.auth.currentUserOrNull()?.id?.let { uid ->
+                                        vm.budgets.firstOrNull { it.budgetId == liveBudget.budgetId }?.let { updated ->
+                                            BudgetNotificationScheduler.notifyThreshold(
+                                                context = context,
+                                                userId = uid,
+                                                budgetId = updated.budgetId,
+                                                budgetName = updated.budgetName,
+                                                startDate = updated.startDate.toString(),
+                                                endDate = updated.endDate.toString(),
+                                                percentage = updated.usagePct,
+                                            )
+                                        }
                                         BudgetNotificationScheduler.checkNow(context, uid)
                                     }
                                     complete(null, it.contains("offline", ignoreCase = true))

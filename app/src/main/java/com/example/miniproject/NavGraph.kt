@@ -217,7 +217,13 @@ fun AppNavHost(
             val userId = supabaseClient.auth.currentUserOrNull()?.id
             val context = LocalContext.current
             LaunchedEffect(userId) {
-                userId?.let { BudgetNotificationScheduler.checkNow(context, it) }
+                userId?.let {
+                    runCatching {
+                        BudgetNotificationScheduler.checkNow(context, it)
+                        SavingsInvitationNotifier.schedule(context, it)
+                        SavingsInvitationNotifier.check(context, it)
+                    }
+                }
             }
             val requestedTab by
             dashboardEntry.savedStateHandle

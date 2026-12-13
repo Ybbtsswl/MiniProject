@@ -205,4 +205,67 @@ object BudgetNotificationScheduler {
             request,
         )
     }
+
+    /**
+     * Posts the threshold alert immediately from the freshly recalculated local budget.
+     * The background worker remains enabled as a backup for alerts while the app is closed.
+     */
+    fun notifyThreshold(
+        context: Context,
+        userId: String,
+        budgetId: String,
+        budgetName: String,
+        startDate: String,
+        endDate: String,
+        percentage: Double,
+    ) {
+        val safePercentage = percentage.takeIf { it.isFinite() } ?: return
+        val threshold = (safePercentage.toInt() / 10) * 10
+        if (threshold < 80) return
+
+        val preferences =
+            context.getSharedPreferences(NOTIFICATION_PREFS, Context.MODE_PRIVATE)
+        val key = "${THRESHOLD_KEY_PREFIX}_${userId}_${budgetId}_${startDate}_${endDate}"
+        val lastThreshold = preferences.getInt(key, 70)
+        if (threshold <= lastThreshold) return
+
+        runCatching {
+            createNotificationChannel(context)
+            val title =
+                if (threshold >= 100) "Budget exceeded: $budgetName"
+                else "Budget warning: $budgetName"
+            val message =
+                if (threshold >= 100) {
+                    "Your $budgetName budget reached $threshold% usage. Review your spending."
+                } else {
+                    "Your $budgetName budget reached $threshold% usage and is close to the limit."
+                }
+            val pendingIntent =
+                PendingIntent.getActivity(
+                    context,
+                    0,
+                    Intent(context, MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            val notification =
+                NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_launcher_foreground)
+                    .setContentTitle(title)
+                    .setContentText(message)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .setContentIntent(pendingIntent)
+                    .setAutoCancel(true)
+                    .build()
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) == PackageManager.PERMISSION_GRANTED
+            ) {
+                NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+                preferences.edit().putInt(key, threshold).apply()
+            }
+        }
+    }
 }
