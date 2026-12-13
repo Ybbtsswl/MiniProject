@@ -40,10 +40,15 @@ create table if not exists public.saving_group_contributions (
     contribution_id uuid primary key default gen_random_uuid(),
     group_id uuid not null references public.saving_groups(group_id) on delete cascade,
     user_id uuid not null references auth.users(id) on delete cascade,
-    amount numeric(14, 2) not null check (amount > 0),
+    amount numeric(14, 2) not null check (amount >= 0),
     contributed_on date not null default current_date,
     created_at timestamptz not null default now()
 );
+
+alter table public.saving_group_contributions
+    drop constraint if exists saving_group_contributions_amount_check;
+alter table public.saving_group_contributions
+    add constraint saving_group_contributions_amount_check check (amount >= 0);
 
 create index if not exists saving_group_members_user_idx
     on public.saving_group_members(user_id);
@@ -242,6 +247,17 @@ with check (
     )
 );
 
+drop policy if exists saving_group_contributions_delete on public.saving_group_contributions;
+create policy saving_group_contributions_delete on public.saving_group_contributions
+for delete to authenticated
+using (user_id = auth.uid());
+
+drop policy if exists saving_group_contributions_update on public.saving_group_contributions;
+create policy saving_group_contributions_update on public.saving_group_contributions
+for update to authenticated
+using (user_id = auth.uid())
+with check (user_id = auth.uid() and amount >= 0);
+
 -- Authenticated users can invite real accounts without exposing auth.users.
 create or replace view public.saving_group_user_directory
 with (security_invoker = false)
@@ -255,5 +271,5 @@ grant select on public.saving_group_user_directory to authenticated;
 grant select, insert, update, delete on public.saving_groups to authenticated;
 grant select on public.saving_group_members to authenticated;
 grant select, insert, update on public.saving_group_invitations to authenticated;
-grant select, insert on public.saving_group_contributions to authenticated;
+grant select, insert, update, delete on public.saving_group_contributions to authenticated;
 

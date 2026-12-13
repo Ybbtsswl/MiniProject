@@ -122,6 +122,45 @@ class SavingGroupRepository {
             }
         }
 
+    suspend fun updateGroup(
+        groupId: String,
+        ownerId: String,
+        name: String,
+        target: Double,
+        start: String,
+        deadline: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            supabase.from("saving_groups").update(
+                buildJsonObject {
+                    put("group_name", name)
+                    put("target_amount", target)
+                    put("start_date", start)
+                    put("deadline", deadline)
+                }
+            ) {
+                filter {
+                    eq("group_id", groupId)
+                    eq("owner_id", ownerId)
+                }
+            }
+            Unit
+        }
+    }
+
+    suspend fun deleteMember(groupId: String, memberId: String, ownerId: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                supabase.from("saving_group_members").delete {
+                    filter {
+                        eq("group_id", groupId)
+                        eq("user_id", memberId)
+                    }
+                }
+                Unit
+            }
+        }
+
     suspend fun respond(invitationId: String, status: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -142,6 +181,41 @@ class SavingGroupRepository {
                         put("amount", amount)
                     }
                 )
+                Unit
+            }
+        }
+
+    suspend fun replaceOwnContribution(groupId: String, userId: String, amount: Double): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                // Keep one logical total for the member: clear all previous rows,
+                // then insert the replacement value once.
+                supabase.from("saving_group_contributions").update(
+                    buildJsonObject { put("amount", 0.0) }
+                ) {
+                    filter {
+                        eq("group_id", groupId)
+                        eq("user_id", userId)
+                    }
+                }
+                val remaining = supabase.from("saving_group_contributions").select {
+                    filter {
+                        eq("group_id", groupId)
+                        eq("user_id", userId)
+                    }
+                }.decodeList<SavingGroupContributionRecord>()
+                check(remaining.all { it.amount == 0.0 }) {
+                    "Unable to replace the contribution. Apply the contribution update policy in Supabase."
+                }
+                if (amount > 0.0) {
+                    supabase.from("saving_group_contributions").insert(
+                        buildJsonObject {
+                            put("group_id", groupId)
+                            put("user_id", userId)
+                            put("amount", amount)
+                        }
+                    )
+                }
                 Unit
             }
         }

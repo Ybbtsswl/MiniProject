@@ -461,6 +461,7 @@ class SavingsViewModel : ViewModel() {
                         }.sumOf { it.amount },
                     targetShare = member.targetShare.takeIf { it > 0 } ?: equalShare,
                     isMe = member.userId == uid,
+                    userId = member.userId,
                 )
             }
         }
@@ -598,9 +599,21 @@ class SavingsViewModel : ViewModel() {
     ): Result<String> =
         lock.withLock {
             runCatching {
-                require(amount.isFinite() && amount > 0) { "Enter a positive amount." }
-                LocalDate.parse(date)
+                require(amount.isFinite() && amount >= 0) { "Enter a zero or positive amount." }
                 val old = records.first { it.goalId == goalId }
+                val contributionDate = LocalDate.parse(date)
+                val goalStart =
+                    LocalDate.parse(
+                        metadata(old.description)
+                            .optString("start", old.createdAt.take(10).ifBlank { LocalDate.now().toString() })
+                    )
+                val goalDeadline = LocalDate.parse(old.deadline)
+                require(!contributionDate.isBefore(goalStart)) {
+                    "Contribution date cannot be before the start date."
+                }
+                require(!contributionDate.isAfter(goalDeadline)) {
+                    "Contribution date cannot be after the deadline."
+                }
                 val meta = metadata(old.description)
                 val entries = meta.optJSONArray("contributions") ?: JSONArray()
                 entries.put(
@@ -626,6 +639,51 @@ class SavingsViewModel : ViewModel() {
                 result.getOrThrow()
                 load()
                 "Contribution saved."
+            }
+        }
+
+    suspend fun deleteSavingsContribution(
+        goalId: String,
+        contributionId: String,
+    ): Result<String> =
+        lock.withLock {
+            runCatching {
+                val old = records.first { it.goalId == goalId }
+                val meta = metadata(old.description)
+                val entries = meta.optJSONArray("contributions") ?: JSONArray()
+                var removedAmount = 0.0
+                var removed = false
+                for (index in entries.length() - 1 downTo 0) {
+                    val entry = entries.getJSONObject(index)
+                    if (entry.optString("id") == contributionId) {
+                        removedAmount = entry.optDouble("amount", 0.0)
+                        entries.remove(index)
+                        removed = true
+                        break
+                    }
+                }
+                require(removed) { "Contribution not found." }
+                meta.put("contributions", entries)
+                val updated =
+                    old.copy(
+                        currentAmount = (old.currentAmount - removedAmount).coerceAtLeast(0.0),
+                        description = meta.toString(),
+                    )
+                if (offlineNow()) {
+                    OfflineSync.saveLocalSavingGoal(userId(), updated)
+                    load()
+                    return@runCatching "Contribution deleted offline. It will sync when you are online."
+                }
+                val result = repository.saveGoal(updated, old)
+                if (result.isFailure && OfflineSync.isNetworkError(result.exceptionOrNull())) {
+                    OfflineSync.markReachable(false)
+                    OfflineSync.saveLocalSavingGoal(userId(), updated)
+                    load()
+                    return@runCatching "Contribution deleted offline. It will sync when you are online."
+                }
+                result.getOrThrow()
+                load()
+                "Contribution deleted successfully."
             }
         }
 
@@ -702,10 +760,61 @@ class SavingsViewModel : ViewModel() {
             }
         }
 
+    suspend fun updateGroupChallenge(
+        id: String,
+        name: String,
+        target: Double,
+        start: String,
+        end: String,
+    ): Result<String> = lock.withLock {
+        runCatching {
+            require(name.isNotBlank() && target.isFinite() && target > 0) {
+                "Enter a name and positive target."
+            }
+            require(!LocalDate.parse(start).isAfter(LocalDate.parse(end))) {
+                "The deadline must be on or after the start date."
+            }
+            val uid = userId()
+            require(groupChallenges.any { it.id == id && it.ownerId == uid }) {
+                "Only the group owner can edit this challenge."
+            }
+            if (id.startsWith("local-")) {
+                val local = OfflineSync.readLocalSavingGroups(uid).first { it.id == id }
+                OfflineSync.cacheLocalSavingGroup(
+                    uid,
+                    local.copy(name = name.trim(), target = target, startDate = start, deadline = end),
+                )
+                groupChallenges = groupChallenges.map { group ->
+                    if (group.id == id) group.copy(name = name.trim(), target = target, startDate = start, deadline = end)
+                    else group
+                }
+                return@runCatching "Group challenge updated on your phone. It will sync when you are online."
+            }
+            groupRepository.updateGroup(id, uid, name.trim(), target, start, end).getOrThrow()
+            load()
+            "Group challenge updated."
+        }
+    }
+
+    suspend fun removeGroupMember(groupId: String, memberId: String): Result<String> =
+        lock.withLock {
+            runCatching {
+                val uid = userId()
+                require(groupChallenges.any { it.id == groupId && it.ownerId == uid }) {
+                    "Only the group owner can remove members."
+                }
+                require(memberId != uid) { "The group owner cannot be removed." }
+                require(!offlineNow()) { "No internet. Member removal requires an online connection." }
+                groupRepository.deleteMember(groupId, memberId, uid).getOrThrow()
+                load()
+                "Member removed successfully."
+            }
+        }
+
     suspend fun contributeToGroupChallenge(id: String, amount: Double): Result<String> =
         lock.withLock {
             runCatching {
-                require(amount.isFinite() && amount > 0) { "Enter a positive amount." }
+                require(amount.isFinite() && amount >= 0) { "Enter a zero or positive amount." }
                 if (offlineNow()) {
                     val uid = userId()
                     val localGroup = OfflineSync.readLocalSavingGroups(uid).firstOrNull { it.id == id }
@@ -729,6 +838,33 @@ class SavingsViewModel : ViewModel() {
                 load()
                 groupChallenges.firstOrNull { it.id == id }?.successMessage
                     ?: "Contribution saved."
+            }
+        }
+
+    suspend fun updateOwnGroupContribution(id: String, amount: Double): Result<String> =
+        lock.withLock {
+            runCatching {
+                require(amount.isFinite() && amount >= 0) { "Enter a zero or positive amount." }
+                val uid = userId()
+                require(groupChallenges.any { it.id == id && it.members.any { member -> member.isMe } }) {
+                    "You are not a member of this group."
+                }
+                if (offlineNow()) {
+                    val localGroup = OfflineSync.readLocalSavingGroups(uid).firstOrNull { it.id == id }
+                    require(localGroup != null) { "No internet. This contribution requires an online connection." }
+                    OfflineSync.cacheLocalSavingGroup(uid, localGroup.copy(saved = amount))
+                    groupChallenges = groupChallenges.map { group ->
+                        if (group.id != id) group else group.copy(
+                            members = group.members.map { member ->
+                                if (member.isMe) member.copy(saved = amount) else member
+                            }
+                        )
+                    }
+                    return@runCatching "Contribution updated on your phone. It will sync when you are online."
+                }
+                groupRepository.replaceOwnContribution(id, uid, amount).getOrThrow()
+                load()
+                "Contribution updated."
             }
         }
 
