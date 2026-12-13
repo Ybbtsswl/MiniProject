@@ -26,9 +26,11 @@ class SplitBillRepository(
     // The UUIDs created in the UI are only temporary keys and are never sent to the database.
     private val json = Json { encodeDefaults = true }
 
-    // Serialize a row but drop its id column so Supabase generates it
+    // Serialize a row but drop its id column so Supabase generates it.
+    // created_at is dropped too: the database fills it in (default now()), and sending an empty
+    // value makes Postgres reject the row ("invalid input syntax for type timestamp").
     private inline fun <reified T> noId(value: T, idColumn: String): JsonObject =
-        JsonObject(json.encodeToJsonElement(value).jsonObject.filterKeys { it != idColumn })
+        JsonObject(json.encodeToJsonElement(value).jsonObject.filterKeys { it != idColumn && it != "created_at" })
 
     // created_at arrives as an ISO timestamp; bills without one sort last within their date
     private fun createdAtMillis(raw: String?): Long =
@@ -108,7 +110,7 @@ class SplitBillRepository(
         withContext(Dispatchers.IO) {
             try {
                 supabase.postgrest["split_bills"]
-                    .update(bill) {
+                    .update(noId(bill, "split_bill_id")) {
                         filter { eq("split_bill_id", bill.splitBillId) }
                     }
                 Result.success(Unit)
