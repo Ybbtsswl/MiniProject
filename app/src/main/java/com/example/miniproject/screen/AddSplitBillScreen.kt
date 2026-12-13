@@ -43,6 +43,7 @@ import com.example.miniproject.data.SplitBill
 import com.example.miniproject.data.SplitItem
 import com.example.miniproject.data.SplitMember
 import com.example.miniproject.offline.OfflineStatus
+import com.example.miniproject.repository.ProfileRepository
 import com.example.miniproject.offline.OfflineSync
 import com.example.miniproject.receipt.ReceiptData
 import com.example.miniproject.receipt.ReceiptScanButton
@@ -349,6 +350,14 @@ fun AddSplitBillScreen(
             listOf(TempParticipant(id = "m_$userId", name = "You", isUser = true, userId = userId))
         )
     }
+    // The creator is shown as "You" on this screen, but the bill is saved with the real username
+    // so everyone else sees who paid ("You" would be wrong on their phones)
+    var myName by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(userId) {
+        myName = runCatching {
+            ProfileRepository().getByIdOfflineAware(userId).getOrNull()?.fullName
+        }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+    }
     var expenseItems by remember { mutableStateOf(listOf<ExpenseItemState>()) }
     var sstPercent by remember { mutableStateOf("6") }
     var serviceChargePercent by remember { mutableStateOf("10") }
@@ -594,7 +603,7 @@ fun AddSplitBillScreen(
                 splitMemberId = memberIdMap.getValue(p.id),
                 splitBillId = "",
                 userId = if (p.isUser) p.userId else null,
-                name = p.name,
+                name = if (p.id == "m_$userId") (myName ?: p.name) else p.name,
                 joinedAt = LocalDate.now().toString(),
                 isMe = p.id == "m_$userId"
             )

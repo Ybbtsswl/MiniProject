@@ -499,7 +499,7 @@ fun AppNavHost(
 
             fun reload(refreshList: Boolean) {
                 scope.launch {
-                    splitBillViewModel.loadBillDetail(billId)
+                    splitBillViewModel.loadBillDetail(billId, userId)
                         .onSuccess { detailData = it; loadError = null }
                         .onFailure { loadError = it.message ?: "Failed to load bill" }
                     isLoading = false
@@ -551,7 +551,7 @@ fun AppNavHost(
                             }
                         },
                         onSettleBill = {
-                            splitBillViewModel.settleWholeBill(billId) {
+                            splitBillViewModel.settleWholeBill(billId, userId) {
                                 reload(refreshList = true)
                             }
                         }

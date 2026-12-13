@@ -25,6 +25,7 @@ import com.example.miniproject.data.SplitAllocation
 import com.example.miniproject.data.SplitBill
 import com.example.miniproject.data.SplitItem
 import com.example.miniproject.data.SplitMember
+import com.example.miniproject.offline.OfflineStatus
 import com.example.miniproject.repository.ProfileRepository
 import com.example.miniproject.ui.theme.MoneeAmber
 import com.example.miniproject.ui.theme.MoneeBorder
@@ -198,6 +199,9 @@ fun SplitBillDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 item { Spacer(modifier = Modifier.height(4.dp)) }
+
+                // Shows the offline notice (and hides itself when the phone is back online)
+                item { OfflineStatus(Modifier) }
 
                 errorMessage?.let { msg ->
                     item {

@@ -60,6 +60,17 @@ class SplitBillViewModel(
         }
     }
 
+    // Newest bill date first; on the same date the most recently created first.
+    // A bill still waiting to sync (made offline) has no created_at yet, so it counts as newest.
+    private fun newestFirst(list: List<SplitBill>): List<SplitBill> = list.sortedWith(
+        compareByDescending<SplitBill> { it.billDate.take(10) }
+            .thenByDescending { b ->
+                b.createdAt?.let {
+                    runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull()
+                } ?: Long.MAX_VALUE
+            }
+    )
+
     private fun computeMonthSummary(
         userId: String,
         allBills: List<SplitBill>,
@@ -67,9 +78,9 @@ class SplitBillViewModel(
         detailsByBillId: Map<String, BillDetailData>
     ): SplitBillUiState {
         val monthStr = selectedMonth.format(DateTimeFormatter.ofPattern("yyyy-MM"))
-        val filtered = allBills.filter { bill ->
+        val filtered = newestFirst(allBills.filter { bill ->
             bill.billDate.startsWith(monthStr, ignoreCase = true)
-        }
+        })
 
         val openSplits = filtered.count {
             it.status.equals("ACTIVE", ignoreCase = true)
@@ -279,7 +290,7 @@ class SplitBillViewModel(
             if (!OfflineSync.isOnlineNow()) {
                 val cached = if (OfflineSync.ready) OfflineSync.readSplitBills(userId) else null
                 if (cached != null) {
-                    _uiState.value = _uiState.value.copy(bills = cached, isLoading = false, error = null)
+                    _uiState.value = _uiState.value.copy(bills = newestFirst(cached), isLoading = false, error = null)
                 } else {
                     _uiState.value = _uiState.value.copy(
                         error = "No saved split bills on this phone yet.",
@@ -297,13 +308,27 @@ class SplitBillViewModel(
                         bills = allBills,
                         isLoading = false
                     )
+                    // Save every bill's details too (all months), so any bill opens offline.
+                    // Runs in the background; the list is already on screen.
+                    if (OfflineSync.ready) {
+                        viewModelScope.launch {
+                            allBills.forEach { bill ->
+                                val members = repo.getMembers(bill.splitBillId).getOrNull()
+                                val items = repo.getItems(bill.splitBillId).getOrNull()
+                                val allocs = repo.getAllocations(bill.splitBillId).getOrNull()
+                                if (members != null && items != null && allocs != null) {
+                                    OfflineSync.cacheBillBundle(userId, bill, members, items, allocs)
+                                }
+                            }
+                        }
+                    }
                 }
                 .onFailure { err ->
                     if (OfflineSync.isNetworkError(err)) {
                         OfflineSync.markReachable(false)
                         val cached = if (OfflineSync.ready) OfflineSync.readSplitBills(userId) else null
                         if (cached != null) {
-                            _uiState.value = _uiState.value.copy(bills = cached, isLoading = false, error = null)
+                            _uiState.value = _uiState.value.copy(bills = newestFirst(cached), isLoading = false, error = null)
                             return@onFailure
                         }
                     }

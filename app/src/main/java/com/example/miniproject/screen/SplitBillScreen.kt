@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.miniproject.data.SplitBill
+import com.example.miniproject.offline.OfflineStatus
 import com.example.miniproject.ui.theme.MiniProjectTheme
 import com.example.miniproject.ui.theme.MoneeBorder
 import com.example.miniproject.ui.theme.MoneeChip
@@ -53,10 +54,6 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.*
 
-// internal: also used by AllSplitBillsScreen. Named differently from the expense screen's helper
-// because two top-level functions with the same name and signature in one package conflict.
-// The language tag needs a hyphen ("ms-MY"): with an underscore Java ignores it and prints a
-// generic currency sign instead of RM.
 internal fun formatBillAmount(amount: Double): String {
     // Always "RM": the device's currency formatting can print a generic sign instead
     val f = NumberFormat.getNumberInstance(Locale.US).apply {
@@ -165,6 +162,9 @@ fun SplitBillScreen(
                     .padding(horizontal = 20.dp)
                     .verticalScroll(rememberScrollState())
             ) {
+                // Shows the offline notice (and hides itself when the phone is back online)
+                OfflineStatus(Modifier)
+
                 if (uiState.isLoading) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = MoneeYellow)

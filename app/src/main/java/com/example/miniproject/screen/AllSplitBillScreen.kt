@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.miniproject.data.SplitBill
+import com.example.miniproject.offline.OfflineStatus
 import com.example.miniproject.ui.theme.MoneeGreen
 import com.example.miniproject.ui.theme.MoneeInk
 import com.example.miniproject.ui.theme.MoneeMuted
@@ -29,9 +30,9 @@ import com.example.miniproject.ui.theme.moneeFieldColors
 import com.example.miniproject.viewmodel.SplitBillViewModel
 import java.util.Locale
 
-// created_at arrives as an ISO timestamp; bills without one sort last
+// created_at arrives as an ISO timestamp; a bill without one is still waiting to sync (made offline), so it is the newest
 private fun createdAtMillis(raw: String?): Long =
-    raw?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: 0L
+    raw?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: Long.MAX_VALUE
 
 /**
  * Every split bill (all months), newest first, with a search box.
@@ -103,6 +104,9 @@ fun AllSplitBillsScreen(
             }
 
             Spacer(modifier = Modifier.height(24.dp))
+
+            // Shows the offline notice (and hides itself when the phone is back online)
+            OfflineStatus(Modifier)
 
             OutlinedTextField(
                 value = query,
