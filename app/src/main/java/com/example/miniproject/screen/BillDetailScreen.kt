@@ -25,6 +25,7 @@ import com.example.miniproject.data.SplitAllocation
 import com.example.miniproject.data.SplitBill
 import com.example.miniproject.data.SplitItem
 import com.example.miniproject.data.SplitMember
+import com.example.miniproject.repository.ProfileRepository
 import com.example.miniproject.ui.theme.MoneeAmber
 import com.example.miniproject.ui.theme.MoneeBorder
 import com.example.miniproject.ui.theme.MoneeGradientButton
@@ -42,9 +43,6 @@ import com.example.miniproject.ui.theme.moneeTopInsets
 import java.text.NumberFormat
 import java.util.*
 
-// ==========================================
-// 🛠️ HELPER FUNCTIONS
-// ==========================================
 private fun formatCurrency(amount: Double): String {
     // Always "RM": the device's currency formatting can print a generic sign instead
     val f = NumberFormat.getNumberInstance(Locale.US).apply {
@@ -66,9 +64,6 @@ private fun SectionCard(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-// ==========================================
-// 📱 MAIN SCREEN
-// ==========================================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SplitBillDetailScreen(
@@ -94,10 +89,28 @@ fun SplitBillDetailScreen(
         Toast.makeText(context, "Bill marked as settled", Toast.LENGTH_SHORT).show()
     }
 
+    // The signed-in user's real name (profile). Bills saved by older versions stored the creator
+    // as the word "You", so that word is replaced by a real name when we can.
+    var myName by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(currentUserId) {
+        if (currentUserId.isNotEmpty()) {
+            myName = runCatching {
+                ProfileRepository().getByIdOfflineAware(currentUserId).getOrNull()?.fullName
+            }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        }
+    }
+    val nameOf: (SplitMember) -> String = { m ->
+        when {
+            !m.name.trim().equals("You", ignoreCase = true) -> m.name
+            m.userId != null && m.userId == currentUserId -> myName ?: m.name
+            else -> "Bill creator"      // someone else's old bill: their real name was never saved
+        }
+    }
+
     // The creator is the payer: they are saved as payerId on every item
     val payerMemberId = items.firstNotNullOfOrNull { it.payerId }
     val payer = members.find { it.splitMemberId == payerMemberId } ?: members.firstOrNull()
-    val payerName = payer?.name ?: ""
+    val payerName = payer?.let(nameOf) ?: ""
 
     val currentMember = if (currentUserId.isNotEmpty()) members.find { it.userId == currentUserId } else null
     val currentMemberId = currentMember?.splitMemberId
@@ -125,7 +138,7 @@ fun SplitBillDetailScreen(
     val itemsWithMembers = items.map { item ->
         val itemAllocs = allocations.filter { it.splitItemId == item.splitItemId }
         val itemMembers = itemAllocs.mapNotNull { alloc ->
-            members.find { it.splitMemberId == alloc.splitMemberId }?.name
+            members.find { it.splitMemberId == alloc.splitMemberId }?.let(nameOf)
         }
         item to itemMembers
     }
@@ -214,6 +227,7 @@ fun SplitBillDetailScreen(
                         allocations = allocations,
                         currentMemberId = currentMemberId,
                         payerMemberId = payer?.splitMemberId,
+                        nameOf = nameOf,
                         canMarkOthersPaid = isCreator && !isBillSettled,
                         onMarkPaid = markPaid
                     )
@@ -385,7 +399,8 @@ fun ContributionsSection(
     currentMemberId: String?,
     payerMemberId: String?,
     canMarkOthersPaid: Boolean,
-    onMarkPaid: (String) -> Unit
+    onMarkPaid: (String) -> Unit,
+    nameOf: (SplitMember) -> String = { it.name }
 ) {
     SectionCard {
         Text("Contributions", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MoneeInk)
@@ -402,7 +417,7 @@ fun ContributionsSection(
             val memberAllocs = allocations.filter { it.splitMemberId == member.splitMemberId }
             val isPayer = member.splitMemberId == payerMemberId
             val displayName =
-                if (member.splitMemberId == currentMemberId) "${member.name} (you)" else member.name
+                if (member.splitMemberId == currentMemberId) "${nameOf(member)} (you)" else nameOf(member)
 
             ContributionRow(
                 name = displayName,
