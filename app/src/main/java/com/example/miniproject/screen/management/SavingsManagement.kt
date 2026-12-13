@@ -95,6 +95,7 @@ data class GroupMemberProgress(
     val saved: Double,
     val targetShare: Double,
     val isMe: Boolean = false,
+    val userId: String = "",
 ) {
     val progressPct: Double
         get() = if (targetShare > 0.0) min(100.0, (saved / targetShare) * 100.0) else 0.0
@@ -180,6 +181,34 @@ fun SavingsManagementScreen(
     var groupContribChallengeId by remember { mutableStateOf<String?>(null) }
     var groupInviteError by remember { mutableStateOf<String?>(null) }
     var deletingChallenge by remember { mutableStateOf<GroupChallenge?>(null) }
+    var editingChallenge by remember { mutableStateOf<GroupChallenge?>(null) }
+    var deletingMember by remember { mutableStateOf<Pair<GroupChallenge, GroupMemberProgress>?>(null) }
+    var editingGroupContribution by remember { mutableStateOf<Pair<String, Double>?>(null) }
+
+    if (editingChallenge != null) {
+        val challenge = editingChallenge!!
+        CreateGroupChallengeScreen(
+            initial = challenge,
+            title = "Edit Group Challenge",
+            confirmText = "Save Changes",
+            onBack = {
+                editingChallenge = null
+                onCreateChallengeScreenChange(false)
+            },
+            onCreate = { name, target, start, dl ->
+                scope.launch {
+                    vm.updateGroupChallenge(challenge.id, name, target, start, dl)
+                        .onSuccess {
+                            editingChallenge = null
+                            onCreateChallengeScreenChange(false)
+                            showMessage(it)
+                        }
+                        .onFailure { showMessage(it.message ?: "Unable to update group challenge.") }
+                }
+            },
+        )
+        return
+    }
 
     if (showCreateChallengeDialog) {
         CreateGroupChallengeScreen(
@@ -406,6 +435,16 @@ fun SavingsManagementScreen(
                         }
                     },
                     onContribute = { groupContribChallengeId = selectedCh.id },
+                    onEdit = {
+                        if (selectedCh.ownerId == vm.currentUserId) {
+                            editingChallenge = selectedCh
+                            onCreateChallengeScreenChange(true)
+                        } else {
+                            showMessage("Only the group owner can edit this challenge.")
+                        }
+                    },
+                    onRemoveMember = { member -> deletingMember = selectedCh to member },
+                    onEditContribution = { member -> editingGroupContribution = selectedCh.id to member.saved },
                     onRemove = { deletingChallenge = selectedCh },
                 )
             } else {
@@ -736,6 +775,29 @@ fun SavingsManagementScreen(
         }
     }
 
+    editingGroupContribution?.let { (cid, currentAmount) ->
+        val liveCh = vm.groupChallenges.find { it.id == cid }
+        if (liveCh != null) {
+            GroupContributionDialog(
+                challengeName = liveCh.name,
+                isOffline = isOffline,
+                initialAmount = currentAmount,
+                editMode = true,
+                onDismiss = { editingGroupContribution = null },
+                onSubmit = { amount ->
+                    scope.launch {
+                        vm.updateOwnGroupContribution(liveCh.id, amount)
+                            .onSuccess {
+                                editingGroupContribution = null
+                                showMessage(it)
+                            }
+                            .onFailure { showMessage(it.message ?: "Unable to update contribution.") }
+                    }
+                },
+            )
+        }
+    }
+
     deletingChallenge?.let { challenge ->
         ConfirmDeleteDialog(
             title = "Remove Group Challenge",
@@ -750,6 +812,24 @@ fun SavingsManagementScreen(
                             showMessage(it)
                         }
                         .onFailure { showMessage(it.message ?: "Unable to remove group challenge.") }
+                }
+            },
+        )
+    }
+
+    deletingMember?.let { (challenge, member) ->
+        ConfirmDeleteDialog(
+            title = "Remove Member",
+            message = "Are you sure you want to remove ${member.name} from this group?",
+            onDismiss = { deletingMember = null },
+            onConfirm = {
+                scope.launch {
+                    vm.removeGroupMember(challenge.id, member.userId)
+                        .onSuccess {
+                            deletingMember = null
+                            showMessage(it)
+                        }
+                        .onFailure { showMessage(it.message ?: "Unable to remove member.") }
                 }
             },
         )
@@ -890,14 +970,14 @@ fun SavingsGoalCard(
                     Box(
                         modifier = Modifier.size(28.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(MoneeColors.Slate100),
+                            .background(Color(0xFFE8E1F7)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             Icons.Default.Edit,
                             contentDescription = "Edit",
                             modifier = Modifier.size(15.dp),
-                            tint = MoneeColors.Slate700,
+                            tint = Color(0xFF202020),
                         )
                     }
                 }
@@ -931,6 +1011,9 @@ fun GroupChallengeDetailContent(
     onBack: () -> Unit,
     onInvite: () -> Unit,
     onContribute: () -> Unit,
+    onEdit: () -> Unit,
+    onRemoveMember: (GroupMemberProgress) -> Unit,
+    onEditContribution: (GroupMemberProgress) -> Unit,
     onRemove: () -> Unit,
 ) {
     LazyColumn(
@@ -1067,6 +1150,7 @@ fun GroupChallengeDetailContent(
                     onClick = onInvite,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 ) {
                     Icon(
                         Icons.Default.PersonAdd,
@@ -1074,10 +1158,10 @@ fun GroupChallengeDetailContent(
                         tint = MoneeColors.BrandDeep,
                         modifier = Modifier.size(16.dp),
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(3.dp))
                     Text(
                         "Invite Friends",
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         color = MoneeColors.InkDark,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -1086,6 +1170,7 @@ fun GroupChallengeDetailContent(
                     onClick = onContribute,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                     colors =
                         ButtonDefaults.buttonColors(
                             containerColor = MoneeColors.BrandYellow,
@@ -1097,23 +1182,34 @@ fun GroupChallengeDetailContent(
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Contribute", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(3.dp))
+                    Text("Contribute", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
-                Button(
-                    onClick = onRemove,
-                    modifier = Modifier.size(48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(0.dp),
-                    colors =
-                        ButtonDefaults.buttonColors(
-                            containerColor = MoneeColors.DangerRed,
-                            contentColor = Color.White,
-                        ),
+                Box(
+                    modifier = Modifier.offset(y = 4.dp).size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFE8E1F7))
+                        .clickable(onClick = onEdit),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = "Edit group challenge",
+                        tint = Color(0xFF202020),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Box(
+                    modifier = Modifier.offset(y = 4.dp).size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MoneeColors.DangerRed)
+                        .clickable(onClick = onRemove),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.Default.Delete,
                         contentDescription = null,
+                        tint = Color.White,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -1146,42 +1242,81 @@ fun GroupChallengeDetailContent(
                 shape = RoundedCornerShape(16.dp),
                 border = BorderStroke(1.dp, MoneeColors.Slate100),
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column {
-                            Text(
-                                m.name,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MoneeColors.InkDark,
-                            )
-                            Text("Goal: ${m.goal}", fontSize = 10.sp, color = MoneeColors.Slate400)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column {
+                                Text(
+                                    m.name,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MoneeColors.InkDark,
+                                )
+                                Text("Goal: ${m.goal}", fontSize = 10.sp, color = MoneeColors.Slate400)
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                modifier = Modifier.padding(end = 8.dp),
+                            ) {
+                                Text(
+                                    formatRM(m.saved),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MoneeColors.BrandDarkGold,
+                                )
+                                Text(
+                                    "${String.format(Locale.US, "%.1f%%", m.progressPct)} of ${formatRM(m.targetShare)}",
+                                    fontSize = 10.sp,
+                                    color = MoneeColors.Slate400,
+                                )
+                            }
                         }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                formatRM(m.saved),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MoneeColors.BrandDarkGold,
-                            )
-                            Text(
-                                "${String.format(Locale.US, "%.1f%%", m.progressPct)} of ${formatRM(m.targetShare)}",
-                                fontSize = 10.sp,
-                                color = MoneeColors.Slate400,
-                            )
+                        Spacer(Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { (m.progressPct / 100.0).toFloat() },
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)),
+                            color = MoneeColors.BrandYellow,
+                            trackColor = MoneeColors.Slate100,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    if (m.isMe) {
+                        Surface(
+                            color = Color(0xFFE8E1F7),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.size(38.dp).clickable { onEditContribution(m) },
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.Edit,
+                                    contentDescription = "Edit contribution",
+                                    tint = Color(0xFF202020),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    } else if (m.userId.isNotBlank()) {
+                        Surface(
+                            color = MoneeColors.DangerRed,
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier.size(38.dp).clickable { onRemoveMember(m) },
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = "Remove member",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
-                    LinearProgressIndicator(
-                        progress = { (m.progressPct / 100.0).toFloat() },
-                        modifier =
-                            Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)),
-                        color = MoneeColors.BrandYellow,
-                        trackColor = MoneeColors.Slate100,
-                    )
                 }
             }
         }
@@ -1857,13 +1992,18 @@ fun SavingsGoalDetailsDialog(
 
 @Composable
 fun CreateGroupChallengeScreen(
+    initial: GroupChallenge? = null,
+    title: String = "Create Group Challenge",
+    confirmText: String = "Create",
     onBack: () -> Unit,
     onCreate: (String, Double, String, String) -> Unit,
 ) {
-    var name by remember { mutableStateOf("") }
-    var target by remember { mutableStateOf("") }
-    var start by remember { mutableStateOf(LocalDate.now().toString()) }
-    var deadline by remember { mutableStateOf(LocalDate.now().plusMonths(6).toString()) }
+    var name by remember { mutableStateOf(initial?.name ?: "") }
+    var target by remember { mutableStateOf(initial?.target?.toString() ?: "") }
+    var start by remember { mutableStateOf(initial?.startDate ?: LocalDate.now().toString()) }
+    var deadline by remember {
+        mutableStateOf(initial?.deadline ?: LocalDate.now().plusMonths(6).toString())
+    }
     var nameError by remember { mutableStateOf<String?>(null) }
     var targetError by remember { mutableStateOf<String?>(null) }
     var startDateError by remember { mutableStateOf<String?>(null) }
@@ -1883,7 +2023,7 @@ fun CreateGroupChallengeScreen(
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back")
                     }
                     Text(
-                        "Create Group Challenge",
+                        title,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
@@ -1986,7 +2126,13 @@ fun CreateGroupChallengeScreen(
                                 contentColor = Color(0xFF202020),
                             ),
                     ) {
-                        Text("Create", fontWeight = FontWeight.Bold)
+                        Text(
+                            confirmText,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
             }
@@ -2161,10 +2307,12 @@ fun InviteFriendsDialog(
 fun GroupContributionDialog(
     challengeName: String,
     isOffline: Boolean = false,
+    initialAmount: Double? = null,
+    editMode: Boolean = false,
     onDismiss: () -> Unit,
     onSubmit: (Double) -> Unit,
 ) {
-    var amt by remember { mutableStateOf("") }
+    var amt by remember { mutableStateOf(initialAmount?.toString() ?: "") }
     var amountError by remember { mutableStateOf<String?>(null) }
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(24.dp), color = MoneeColors.CardWhite) {
@@ -2173,7 +2321,7 @@ fun GroupContributionDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    "Contribute to $challengeName",
+                    if (editMode) "Edit contribution to $challengeName" else "Contribute to $challengeName",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.ExtraBold,
                 )
@@ -2200,8 +2348,8 @@ fun GroupContributionDialog(
                         onClick = {
                             val amount = amt.toDoubleOrNull()
                             amountError = when {
-                                amount == null || !amount.isFinite() || amount <= 0.0 ->
-                                    "Enter a positive amount."
+                                amount == null || !amount.isFinite() || amount < 0.0 ->
+                                    "Enter zero or a positive amount."
                                 else -> null
                             }
                             if (amountError == null) {
@@ -2215,7 +2363,13 @@ fun GroupContributionDialog(
                                 contentColor = Color(0xFF202020),
                             ),
                     ) {
-                        Text("Contribute", fontWeight = FontWeight.Bold)
+                        Text(
+                            if (editMode) "Save Changes" else "Contribute",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
                 if (isOffline) {

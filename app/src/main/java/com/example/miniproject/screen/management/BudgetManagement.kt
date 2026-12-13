@@ -608,7 +608,7 @@ fun BudgetCardItem(
                 Box(
                     modifier = Modifier.size(28.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(MoneeColors.Slate100)
+                        .background(Color(0xFFE8E1F7))
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
                             onEdit()
@@ -619,7 +619,7 @@ fun BudgetCardItem(
                         Icons.Default.Edit,
                         contentDescription = "Edit",
                         modifier = Modifier.size(14.dp),
-                        tint = MoneeColors.Slate700,
+                        tint = Color(0xFF202020),
                     )
                 }
                 Box(
@@ -1082,6 +1082,7 @@ fun BudgetFormDialog(
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                             maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
