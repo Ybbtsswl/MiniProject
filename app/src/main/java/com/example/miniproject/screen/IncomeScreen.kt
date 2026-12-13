@@ -181,7 +181,6 @@ fun IncomeScreen(
             } else {
             Spacer(modifier = Modifier.height(24.dp))
             Text("Summary by category", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MoneeInk)
-            Text("Shown transactions · ${formatIncomeAmount(monthlyTotal)}", fontSize = 11.sp, color = MoneeMuted, modifier = Modifier.padding(top = 2.dp))
             Spacer(modifier = Modifier.height(10.dp))
             categoryTotals.take(3).forEach { (name, amount) -> IncomeCategoryBar(name, amount, monthlyTotal) }
 
