@@ -817,7 +817,8 @@ internal data class TransactionRow(
     val isIncome: Boolean,
     val isSplit: Boolean,
     val description: String = "",   // what the user typed (may be empty)
-    val category: String = ""       // expenses only
+    val category: String = "",      // expenses only
+    val createdAt: String? = null   // when the record was created (orders records of the same date)
 )
 
 // Expenses + income merged into one list, newest first (shared with AllTransactionsScreen)
@@ -831,7 +832,8 @@ internal fun buildTransactions(expenses: List<Expense>, incomes: List<Income>): 
             isIncome = false,
             isSplit = it.isFromSplit,
             description = it.description,
-            category = it.category
+            category = it.category,
+            createdAt = it.createdAt
         )
     }
     val fromIncomes = incomes.map {
@@ -842,11 +844,20 @@ internal fun buildTransactions(expenses: List<Expense>, incomes: List<Income>): 
             amount = it.amount,
             isIncome = true,
             isSplit = false,
-            description = it.description
+            description = it.description,
+            createdAt = it.createdAt
         )
     }
-    return (fromExpenses + fromIncomes).sortedByDescending { it.date }
+    // Newest date first; on the same date, the most recently created record first
+    return (fromExpenses + fromIncomes).sortedWith(
+        compareByDescending<TransactionRow> { it.date.take(10) }
+            .thenByDescending { createdAtMillis(it.createdAt) }
+    )
 }
+
+// created_at arrives as an ISO timestamp; records without one sort last within their date
+private fun createdAtMillis(raw: String?): Long =
+    raw?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: 0L
 
 @Composable
 private fun TransactionList(

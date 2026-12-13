@@ -76,7 +76,11 @@ fun AllExpensesScreen(
                     String.format(Locale.US, "%.2f", e.amount).contains(q)
             inPeriod && matchesText
         }
-        matches.sortedByDescending { it.date }
+        // Newest expense date first; on the same date, the most recently created one first
+        matches.sortedWith(
+            compareByDescending<Expense> { it.date.take(10) }
+                .thenByDescending { createdAtMillis(it.createdAt) }
+        )
     }
 
     Box(
@@ -262,6 +266,10 @@ fun AllExpensesScreen(
         )
     }
 }
+
+// created_at arrives as an ISO timestamp; records without one sort last
+private fun createdAtMillis(raw: String?): Long =
+    raw?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: 0L
 
 // ===== Period filter: two dates, records between them (inclusive) =====
 @Composable

@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.miniproject.data.SplitBill
 import com.example.miniproject.ui.theme.MoneeGreen
 import com.example.miniproject.ui.theme.MoneeInk
 import com.example.miniproject.ui.theme.MoneeMuted
@@ -27,6 +28,10 @@ import com.example.miniproject.ui.theme.moneeBackground
 import com.example.miniproject.ui.theme.moneeFieldColors
 import com.example.miniproject.viewmodel.SplitBillViewModel
 import java.util.Locale
+
+// created_at arrives as an ISO timestamp; bills without one sort last
+private fun createdAtMillis(raw: String?): Long =
+    raw?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: 0L
 
 /**
  * Every split bill (all months), newest first, with a search box.
@@ -60,7 +65,11 @@ fun AllSplitBillsScreen(
                         String.format(Locale.US, "%.2f", b.totalAmount).contains(q)
             }
         }
-        matches.sortedByDescending { it.billDate }   // ISO dates sort correctly as text
+        // Newest bill date first; on the same date, the most recently created one first
+        matches.sortedWith(
+            compareByDescending<SplitBill> { it.billDate.take(10) }   // ISO dates sort correctly as text
+                .thenByDescending { createdAtMillis(it.createdAt) }
+        )
     }
 
     Box(

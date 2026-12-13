@@ -12,4 +12,5 @@ data class SplitBill(
     @SerialName("bill_date") val billDate: String = "",
     val status: String = "Active",
     @SerialName("participant_count") val participantCount: Int = 1,
+    @SerialName("created_at") val createdAt: String? = null
 )

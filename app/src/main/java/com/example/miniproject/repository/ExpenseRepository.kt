@@ -170,6 +170,7 @@ class ExpenseRepository {
                 val result = supabase.from(expenseTable)
                     .select {
                         order("date", Order.DESCENDING)
+                        order("created_at", Order.DESCENDING)   // same date: most recently created first
                         filter { eq("user_id", userId) }
                     }
                     .decodeList<Expense>()
@@ -186,6 +187,7 @@ class ExpenseRepository {
                 val result = supabase.from(expenseTable)
                     .select {
                         order("date", Order.DESCENDING)
+                        order("created_at", Order.DESCENDING)   // same date: most recently created first
                         filter {
                             eq("user_id", userId)
                             and { ilike("date", "$month%") }
@@ -209,6 +211,7 @@ class ExpenseRepository {
             val result = supabase.from(expenseTable)
                 .select {
                     order("date", Order.DESCENDING)
+                    order("created_at", Order.DESCENDING)   // same date: most recently created first
                     filter {
                         eq("user_id", userId)
                         startDate?.let { gte("date", it) }

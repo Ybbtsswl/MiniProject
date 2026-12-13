@@ -30,6 +30,10 @@ class SplitBillRepository(
     private inline fun <reified T> noId(value: T, idColumn: String): JsonObject =
         JsonObject(json.encodeToJsonElement(value).jsonObject.filterKeys { it != idColumn })
 
+    // created_at arrives as an ISO timestamp; bills without one sort last within their date
+    private fun createdAtMillis(raw: String?): Long =
+        raw?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: 0L
+
     // ==========================================
     // SPLIT BILL — CRUD
     // ==========================================
@@ -63,7 +67,13 @@ class SplitBillRepository(
                     emptyList()
                 }
 
-                Result.success((own + shared).distinctBy { it.splitBillId })
+                // Newest bill date first; on the same date, the most recently created bill first
+                Result.success(
+                    (own + shared).distinctBy { it.splitBillId }.sortedWith(
+                        compareByDescending<SplitBill> { it.billDate.take(10) }
+                            .thenByDescending { createdAtMillis(it.createdAt) }
+                    )
+                )
             } catch (e: Exception) {
                 Result.failure(e)
             }
