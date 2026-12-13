@@ -75,6 +75,13 @@ import kotlin.math.abs
 private val CardColor: Color get() = MoneeSurface
 private val IncomeOrange = Color(0xFFFF8A1F)
 private val IncomeGreen = Color(0xFF2E9E5B)
+private val DefaultIncomeCategoryNames = mapOf(
+    "INCCAT001" to "Salary",
+    "INCCAT002" to "Freelance",
+    "INCCAT003" to "Investment",
+    "INCCAT004" to "Gift",
+    "INCCAT999" to "Others",
+)
 
 // Runs a load again (up to 2 more times) when it fails. Right after the phone wakes up the
 // network is often not back yet, so the first request can fail even though nothing is wrong.
@@ -111,6 +118,7 @@ fun DashboardScreen(
     LaunchedEffect(initialTab) { selectedTab = initialTab }
     var expenses by remember { mutableStateOf<List<Expense>>(emptyList()) }
     var incomes by remember { mutableStateOf<List<Income>>(emptyList()) }
+    var incomeCategoryNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     // "Today" is read again every time the app comes back, so the charts, the balance and the
     // "This Month" label follow the date even when the app stayed open overnight
     var today by remember { mutableStateOf(LocalDate.now()) }
@@ -138,9 +146,13 @@ fun DashboardScreen(
                 coroutineScope {
                     val expensesJob = async { loadWithRetry { repository.getExpenses(userId) } }
                     val incomesJob = async { loadWithRetry { incomeRepository.getIncomeOfflineAware(userId) } }
+                    val incomeCategoriesJob = async { loadWithRetry { incomeRepository.getIncomeCategories() } }
                     // If a load still fails, keep what is on screen instead of blanking it
                     expensesJob.await().getOrNull()?.let { expenses = it }
                     incomesJob.await().getOrNull()?.let { incomes = it }
+                    incomeCategoriesJob.await().getOrNull()?.let { categories ->
+                        incomeCategoryNames = categories.associate { it.incomeCategoryId to it.name }
+                    }
                 }
             }
         }
@@ -178,6 +190,7 @@ fun DashboardScreen(
                         userName = userName,
                         expenses = expenses,
                         incomes = incomes,
+                        incomeCategoryNames = incomeCategoryNames,
                         today = today,
                         onAddIncome = onAddIncome,
                         onExpense = onExpense,
@@ -216,6 +229,7 @@ private fun DashboardContent(
     userName: String?,
     expenses: List<Expense>,
     incomes: List<Income>,
+    incomeCategoryNames: Map<String, String>,
     today: LocalDate,
     onAddIncome: () -> Unit,
     onExpense: () -> Unit,
@@ -240,7 +254,9 @@ private fun DashboardContent(
         if (prevBalance != 0.0) (balance - prevBalance) / abs(prevBalance) * 100 else null
 
     // All expense + income records merged into one list, newest first
-    val transactions = remember(expenses, incomes) { buildTransactions(expenses, incomes) }
+    val transactions = remember(expenses, incomes, incomeCategoryNames) {
+        buildTransactions(expenses, incomes, incomeCategoryNames)
+    }
 
     Column(
         modifier = Modifier
@@ -822,7 +838,11 @@ internal data class TransactionRow(
 )
 
 // Expenses + income merged into one list, newest first (shared with AllTransactionsScreen)
-internal fun buildTransactions(expenses: List<Expense>, incomes: List<Income>): List<TransactionRow> {
+internal fun buildTransactions(
+    expenses: List<Expense>,
+    incomes: List<Income>,
+    incomeCategoryNames: Map<String, String> = emptyMap(),
+): List<TransactionRow> {
     val fromExpenses = expenses.map {
         TransactionRow(
             title = it.description.ifBlank { it.category.ifBlank { "Expense" } },
@@ -837,14 +857,20 @@ internal fun buildTransactions(expenses: List<Expense>, incomes: List<Income>): 
         )
     }
     val fromIncomes = incomes.map {
+        val categoryId = it.categoryId?.trim()
+        val incomeCategory = categoryId?.let { id ->
+            incomeCategoryNames.entries.firstOrNull { entry -> entry.key.trim() == id }?.value
+                ?: DefaultIncomeCategoryNames[id]
+        } ?: "Income"
         TransactionRow(
             title = it.description.ifBlank { "Income" },
-            subtitle = "Income",
+            subtitle = incomeCategory,
             date = it.incomeDate,
             amount = it.amount,
             isIncome = true,
             isSplit = false,
             description = it.description,
+            category = incomeCategory,
             createdAt = it.createdAt
         )
     }

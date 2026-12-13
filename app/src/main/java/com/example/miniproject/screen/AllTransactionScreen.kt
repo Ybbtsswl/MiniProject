@@ -15,9 +15,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.example.miniproject.data.Expense
 import com.example.miniproject.data.Income
 import com.example.miniproject.repository.ExpenseRepository
@@ -47,8 +49,10 @@ fun AllTransactionsScreen(
 
     var expenses by remember { mutableStateOf<List<Expense>>(emptyList()) }
     var incomes by remember { mutableStateOf<List<Income>>(emptyList()) }
+    var incomeCategoryNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var isLoading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var selectedTransaction by remember { mutableStateOf<TransactionRow?>(null) }
 
     var query by rememberSaveable { mutableStateOf("") }
     var fromDate by rememberSaveable { mutableStateOf<String?>(null) }   // yyyy-MM-dd
@@ -63,13 +67,21 @@ fun AllTransactionsScreen(
         error = null
         val e = expenseRepository.getExpenses(userId)
         val i = incomeRepository.getIncomeOfflineAware(userId)
+        // Use the same category source as IncomeScreen so existing income records
+        // resolve their saved income_category_id to the correct category name.
+        val incomeCategories = incomeRepository.getIncomeCategories()
         e.onSuccess { expenses = it }
         i.onSuccess { incomes = it }
+        incomeCategories.onSuccess { categories ->
+            incomeCategoryNames = categories.associate { it.incomeCategoryId to it.name }
+        }
         error = e.exceptionOrNull()?.message ?: i.exceptionOrNull()?.message
         isLoading = false
     }
 
-    val all = remember(expenses, incomes) { buildTransactions(expenses, incomes) }
+    val all = remember(expenses, incomes, incomeCategoryNames) {
+        buildTransactions(expenses, incomes, incomeCategoryNames)
+    }
 
     val results = remember(all, query, fromDate, toDate) {
         val q = query.trim()
@@ -219,12 +231,11 @@ fun AllTransactionsScreen(
                             )
                         }
                     } else {
-                        // View only: rows are not clickable
                         LazyColumn(
                             contentPadding = PaddingValues(bottom = 24.dp)
                         ) {
                             items(results) { t ->
-                                TransactionItem(t)
+                                TransactionItem(t, onClick = { selectedTransaction = t })
                                 HorizontalDivider(color = MoneeBorder.copy(alpha = 0.6f))
                             }
                         }
@@ -242,7 +253,90 @@ fun AllTransactionsScreen(
             Text("+", fontSize = 28.sp, fontWeight = FontWeight.Light)
         }
     }
+
+    selectedTransaction?.let { transaction ->
+        Dialog(onDismissRequest = { selectedTransaction = null }) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(0.84f),
+                shape = RoundedCornerShape(24.dp),
+                color = Color(0xFFFFFBF5),
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Transaction Details", fontWeight = FontWeight.Bold, color = MoneeInk)
+                        IconButton(onClick = { selectedTransaction = null }) {
+                            Icon(Icons.Default.Close, contentDescription = "Close", tint = MoneeInk)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .height(84.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MoneeYellow.copy(alpha = 0.38f),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(vertical = 14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    "${if (transaction.isIncome) "+RM" else "-RM"} ${String.format(Locale.US, "%.2f", transaction.amount)}",
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (transaction.isIncome) Color(0xFF2E9E5B) else MoneeRed,
+                                )
+                                Text(
+                                    transaction.category.ifBlank { transaction.subtitle },
+                                    color = MoneeMuted,
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    DetailRow("Type", if (transaction.isIncome) "Income" else "Expense")
+                    DetailRow("Category", transaction.category.ifBlank { transaction.subtitle })
+                    DetailRow("Date", formatDetailDate(transaction.date))
+                    DetailRow("Description", transaction.title)
+                    Spacer(Modifier.height(16.dp))
+                    TextButton(
+                        onClick = { selectedTransaction = null },
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    ) {
+                        Text("Close", color = MoneeAmber, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
 }
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, color = MoneeMuted, fontSize = 12.sp)
+        Text(value.ifBlank { "—" }, color = MoneeInk, fontSize = 12.sp)
+    }
+}
+
+private fun formatDetailDate(raw: String): String =
+    runCatching {
+        LocalDate.parse(raw.take(10)).format(
+            java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+        )
+    }.getOrDefault(raw.take(10))
 
 // ===== Period filter: two dates, records between them (inclusive) =====
 @Composable
