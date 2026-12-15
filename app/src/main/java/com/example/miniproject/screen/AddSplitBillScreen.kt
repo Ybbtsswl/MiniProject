@@ -68,24 +68,24 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
-// ==========================================
-// DATA CLASSES
-// ==========================================
+
+
+
 data class ExpenseItemState(
     val item: SplitItem,
     val assignedMemberIds: List<String>,
-    val splitMode: String,                 // "equal" | "custom" (= percentage) | "amount"
+    val splitMode: String,
     val percentages: Map<String, Double>,
     val amounts: Map<String, Double> = emptyMap()
 )
 
-// Each assignee's share of one item (before SST / service charge)
-// "Group saved" -> "Group saved offline. It will sync when you're back online" while there is no internet.
-// forceOffline is for results already known to be queued (e.g. a bill with a temporary "local-" id).
+
+
+
 internal fun savedMessage(done: String, forceOffline: Boolean = false): String =
     if (forceOffline || !OfflineSync.isOnlineNow()) "$done offline. It will sync when you're back online" else done
 
-// A section title with a small (i) icon: press and hold it to read a short hint
+
 @Composable
 internal fun HintTitle(
     text: String,
@@ -99,8 +99,8 @@ internal fun HintTitle(
     }
 }
 
-// Splits totalUnits (cents, or hundredths of a percent) over the weights: whole units, the leftover goes to
-// the biggest remainders. All weights 0 = an equal split.
+
+
 private fun distribute(totalUnits: Long, weights: List<Double>): List<Long> {
     if (weights.isEmpty()) return emptyList()
     val sum = weights.sum()
@@ -116,8 +116,8 @@ private fun distribute(totalUnits: Long, weights: List<Double>): List<Long> {
     return result
 }
 
-// One person's value was typed: the others share what is left of the total, in proportion to what they had
-// (base = their values before this edit started). Used for RM amounts (total = item total) and % (total = 100).
+
+
 private fun rebalance(
     base: Map<String, Double>,
     ids: List<String>,
@@ -135,7 +135,7 @@ private fun rebalance(
     return out
 }
 
-// The item price or quantity changed while splitting by RM amount: keep the same proportions on the new total
+
 private fun rescaleAmounts(st: ExpenseItemState): ExpenseItemState {
     if (st.splitMode != "amount" || st.assignedMemberIds.isEmpty() || st.amounts.isEmpty()) return st
     val ids = st.assignedMemberIds
@@ -147,7 +147,7 @@ private fun rescaleAmounts(st: ExpenseItemState): ExpenseItemState {
 private fun trimmedNumber(v: Double, decimals: Int = 2): String =
     String.format(java.util.Locale.US, "%.${decimals}f", v).trimEnd('0').trimEnd('.').ifEmpty { "0" }
 
-// SST / service charge: type a percentage of the subtotal, or the RM amount straight from the receipt
+
 @Composable
 private fun ChargeRow(
     label: String,
@@ -181,7 +181,7 @@ private fun ChargeRow(
                 onValueChange = {
                     if (it.matches(DECIMAL_REGEX)) {
                         if (digitCount(it) > MAX_AMOUNT_DIGITS) {
-                            amountTooLong = true          // 13th digit is blocked
+                            amountTooLong = true
                         } else {
                             amountTooLong = false
                             onAmountChange(it)
@@ -211,7 +211,7 @@ private fun ChargeRow(
                 onValueChange = {
                     if (it.matches(DECIMAL_REGEX)) {
                         if ((it.toDoubleOrNull() ?: 0.0) > MAX_PERCENT) {
-                            percentTooBig = true          // above 100% is blocked
+                            percentTooBig = true
                         } else {
                             percentTooBig = false
                             onPercentChange(it)
@@ -246,7 +246,7 @@ private fun itemShares(st: ExpenseItemState): Map<String, Double> {
     }
 }
 
-// An item can only be saved when its split adds up
+
 private fun isSplitValid(st: ExpenseItemState): Boolean {
     if (st.assignedMemberIds.isEmpty()) return false
     val total = st.item.amount * st.item.quantity
@@ -257,7 +257,7 @@ private fun isSplitValid(st: ExpenseItemState): Boolean {
     }
 }
 
-// Equal amounts rounded to cents; the leftover cents go to the first people
+
 private fun equalAmounts(ids: List<String>, total: Double): Map<String, Double> {
     if (ids.isEmpty()) return emptyMap()
     val cents = Math.round(total * 100)
@@ -273,18 +273,18 @@ data class TempParticipant(
     val userId: String? = null
 )
 
-// Which page the manage dialog opens on
+
 enum class ManageStart { ADD_PEOPLE, EDIT_GROUP, CREATE_GROUP }
 
 private enum class ManagePage { ADD_PEOPLE, EDIT_GROUP, NEW_GROUP }
 
 private val DECIMAL_REGEX = Regex("^\\d*\\.?\\d*$")
-private const val MAX_AMOUNT_DIGITS = 12   // every price / amount: at most 12 digits in total
-private const val MAX_TEXT_LENGTH = 30     // bill title and item name
+private const val MAX_AMOUNT_DIGITS = 12
+private const val MAX_TEXT_LENGTH = 30
 private const val MAX_QTY_DIGITS = 3
 private const val MAX_PERCENT = 100.0
 
-// A User ID is the account's UUID
+
 private val UUID_REGEX = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 private fun isValidUserId(id: String): Boolean = UUID_REGEX.matches(id)
 
@@ -292,8 +292,8 @@ private fun digitCount(text: String): Int = text.count { it.isDigit() }
 
 private fun billBlankError(text: String, show: Boolean): Boolean = show && text.isBlank()
 
-// Runs [onBlur] when the field loses focus after having had it (used to show "required" errors
-// only after the user tapped the field and left it)
+
+
 private fun Modifier.onBlur(onBlur: () -> Unit): Modifier = composed {
     var hadFocus by remember { mutableStateOf(false) }
     onFocusChanged {
@@ -305,16 +305,16 @@ private fun Modifier.onBlur(onBlur: () -> Unit): Modifier = composed {
     }
 }
 
-// One key per real person, so the same friend isn't listed twice when he is in several groups
+
 private fun personKey(p: TempParticipant): String =
     p.userId ?: ("guest:" + p.name.trim().lowercase())
 
 private fun memberKey(m: GroupMember): String =
     m.userId ?: ("guest:" + m.name.trim().lowercase())
 
-// ==========================================
-// MAIN SCREEN
-// ==========================================
+
+
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddSplitBillScreen(
@@ -322,12 +322,12 @@ fun AddSplitBillScreen(
     viewModel: SplitBillViewModel,
     onBack: () -> Unit,
     onSuccess: () -> Unit,
-    editBillId: String? = null            // set = edit this bill instead of creating a new one
+    editBillId: String? = null
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    // Receipt scanning needs the internet (the AI reads the receipt on the server)
 
-    // Load saved groups when screen opens
+
+
     LaunchedEffect(Unit) {
         viewModel.loadGroups(userId)
     }
@@ -335,7 +335,7 @@ fun AddSplitBillScreen(
     var billTitle by remember { mutableStateOf("") }
     var titleTooLong by remember { mutableStateOf(false) }
     var titleTouched by remember { mutableStateOf(false) }
-    var showErrors by remember { mutableStateOf(false) }   // turned on when Create / Save is tapped with errors
+    var showErrors by remember { mutableStateOf(false) }
     var selectedGroup by remember { mutableStateOf("") }
     var selectedGroupId by remember { mutableStateOf("") }
     var showManageDialog by remember { mutableStateOf(false) }
@@ -350,8 +350,8 @@ fun AddSplitBillScreen(
             listOf(TempParticipant(id = "m_$userId", name = "You", isUser = true, userId = userId))
         )
     }
-    // The creator is shown as "You" on this screen, but the bill is saved with the real username
-    // so everyone else sees who paid ("You" would be wrong on their phones)
+
+
     var myName by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(userId) {
         myName = runCatching {
@@ -361,7 +361,7 @@ fun AddSplitBillScreen(
     var expenseItems by remember { mutableStateOf(listOf<ExpenseItemState>()) }
     var sstPercent by remember { mutableStateOf("6") }
     var serviceChargePercent by remember { mutableStateOf("10") }
-    // each charge can be a % of the subtotal or a fixed RM amount
+
     var sstIsAmount by remember { mutableStateOf(false) }
     var sstAmountText by remember { mutableStateOf("") }
     var serviceIsAmount by remember { mutableStateOf(false) }
@@ -369,11 +369,11 @@ fun AddSplitBillScreen(
     var scanNotes by remember { mutableStateOf<List<String>>(emptyList()) }
     var scanError by remember { mutableStateOf<String?>(null) }
 
-    // ----- edit mode: load the saved bill into the form -----
+
     val isEdit = editBillId != null
     var editLoaded by remember { mutableStateOf(!isEdit) }
     var editBill by remember { mutableStateOf<SplitBill?>(null) }
-    var paidKeys by remember { mutableStateOf(setOf<String>()) }   // people who already paid (userId or name)
+    var paidKeys by remember { mutableStateOf(setOf<String>()) }
     var editError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(editBillId) {
@@ -408,7 +408,7 @@ fun AddSplitBillScreen(
                     }
                     .map { it.userId ?: it.name }
                     .toSet()
-                // Locked: someone already marked their share as paid
+
                 if (paidKeys.isNotEmpty()) {
                     editError = "This bill can't be edited because someone has already marked their share as paid."
                 }
@@ -416,7 +416,7 @@ fun AddSplitBillScreen(
                 expenseItems = d.items.map { item ->
                     val allocs = d.allocations.filter { it.splitItemId == item.splitItemId }
                     val mode = allocs.firstOrNull()?.contributionType ?: "equal"
-                    // contributionValue is a percentage, or the RM amount in amount mode
+
                     val values = allocs.mapNotNull { a ->
                         idMap[a.splitMemberId]?.let { id -> id to (a.contributionValue ?: 0.0) }
                     }.toMap()
@@ -432,7 +432,7 @@ fun AddSplitBillScreen(
                     )
                 }
 
-                // Tax and service charge are not stored separately: show them as one combined %
+
                 val sub = d.items.sumOf { it.amount * it.quantity }
                 val extra = if (sub > 0) (d.bill.totalAmount / sub - 1.0) * 100.0 else 0.0
                 sstPercent = String.format(java.util.Locale.US, "%.4f", extra.coerceAtLeast(0.0))
@@ -443,7 +443,7 @@ fun AddSplitBillScreen(
         editLoaded = true
     }
 
-    // Pre-fill the form from a scanned receipt. Nothing is saved: the user reviews and edits first.
+
     fun applyReceipt(r: ReceiptData) {
         scanError = null
         r.merchant?.let { if (billTitle.isBlank()) billTitle = it }
@@ -457,13 +457,13 @@ fun AddSplitBillScreen(
                 quantity = qty,
                 payerId = null
             ),
-            assignedMemberIds = emptyList(),   // who shared what is for the user to decide
+            assignedMemberIds = emptyList(),
             splitMode = "equal",
             percentages = emptyMap()
         )
 
         var scanned = r.items.map { newItem(it.name, it.unitPrice, it.quantity) }
-        // Nothing itemised but a total was read: one line, so there is still something to split
+
         val receiptTotal = r.total
         if (scanned.isEmpty() && receiptTotal != null) {
             val base = r.subtotal ?: (receiptTotal - (r.sstAmount ?: 0.0) - (r.serviceChargeAmount ?: 0.0))
@@ -473,9 +473,9 @@ fun AddSplitBillScreen(
         val untouched = expenseItems.all { it.item.description.isBlank() && it.item.amount == 0.0 }
         expenseItems = if (untouched) scanned else expenseItems + scanned
 
-        // Use the receipt's own tax figures (0 when it has none) so the total matches the receipt
+
         fun pctText(d: Double) = if (d % 1.0 == 0.0) d.toInt().toString() else d.toString()
-        // a percentage when the receipt shows one, otherwise the RM amount it printed
+
         val receiptSst = r.sstAmount ?: 0.0
         if (r.sstPercent == null && receiptSst > 0.0) {
             sstIsAmount = true
@@ -497,11 +497,11 @@ fun AddSplitBillScreen(
         Toast.makeText(context, "Receipt scanned. Please review the details", Toast.LENGTH_SHORT).show()
     }
 
-    // Pick a saved group from the dropdown: you + that group's members become the participants
+
     fun selectGroup(groupId: String, groupName: String, announce: Boolean = true) {
         scope.launch {
             viewModel.loadGroupMembers(groupId, userId).onSuccess { saved ->
-                // A group shared by a friend: its owner is not in the member list, so add them too
+
                 val ownerId = uiState.groups.find { it.groupId == groupId }?.userId
                     ?.takeIf { it.isNotEmpty() && it != userId }
                 val owner = ownerId?.let {
@@ -516,7 +516,7 @@ fun AddSplitBillScreen(
                 val me = participants.first { it.id == "m_$userId" }
                 participants = listOf(me) + people
                 val keep = participants.map { it.id }.toSet()
-                // people who left the list can't keep their item assignments
+
                 expenseItems = expenseItems.map { st ->
                     st.copy(
                         assignedMemberIds = st.assignedMemberIds.filter { it in keep },
@@ -530,7 +530,7 @@ fun AddSplitBillScreen(
         }
     }
 
-    // Totals
+
     val subtotal = expenseItems.sumOf { it.item.amount * it.item.quantity }
     val sstAmount =
         if (sstIsAmount) (sstAmountText.toDoubleOrNull() ?: 0.0)
@@ -540,10 +540,10 @@ fun AddSplitBillScreen(
         else subtotal * (serviceChargePercent.toDoubleOrNull() ?: 0.0) / 100
     val totalAmount = subtotal + sstAmount + serviceChargeAmount
 
-    // Spread SST + service charge proportionally across every share
+
     val taxFactor = if (subtotal > 0) totalAmount / subtotal else 1.0
 
-    // What each person has to pay (their items + their part of SST / service charge)
+
     val shareByMember: Map<String, Double> = run {
         val result = mutableMapOf<String, Double>()
         expenseItems.forEach { st ->
@@ -593,8 +593,8 @@ fun AddSplitBillScreen(
             participantCount = participants.size
         )
 
-        // Fresh member id per bill: reusing "m_<userId>" collides on the primary key
-        // as soon as the same person is in a second bill.
+
+
         val memberIdMap = participants.associate { it.id to UUID.randomUUID().toString() }
         val myMemberId = memberIdMap.getValue("m_$userId")
 
@@ -609,7 +609,7 @@ fun AddSplitBillScreen(
             )
         }
 
-        // The creator paid, so they are the payer (the ViewModel's owe/owed maths needs this)
+
         val items = expenseItems.map { it.item.copy(splitBillId = "", payerId = myMemberId) }
 
         val allocations = mutableListOf<SplitAllocation>()
@@ -617,13 +617,13 @@ fun AddSplitBillScreen(
             val ids = state.assignedMemberIds
 
             itemShares(state).forEach { (memberId, share) ->
-                // stored value: the percentage, or the RM amount in amount mode
+
                 val stored = when (state.splitMode) {
                     "amount" -> share
                     "custom" -> state.percentages[memberId] ?: 0.0
-                    else -> 100.0 / ids.size
+                    else -> 100.0
                 }
-                // keep "paid" for people who already settled when editing a bill
+
                 val person = participants.first { it.id == memberId }
                 val alreadyPaid = isEdit && (person.userId ?: person.name) in paidKeys
                 allocations.add(
@@ -662,7 +662,7 @@ fun AddSplitBillScreen(
                 items = items,
                 allocations = allocations,
                 onSuccess = { billId ->
-                    // a bill made without internet has a temporary "local-" id until it syncs
+
                     val offline = billId.startsWith(OfflineSync.LOCAL_PREFIX)
                     Toast.makeText(
                         context,
@@ -722,7 +722,7 @@ fun AddSplitBillScreen(
                         value = billTitle,
                         onValueChange = {
                             if (it.length > MAX_TEXT_LENGTH && it.length > billTitle.length) {
-                                titleTooLong = true       // typing past 30 is blocked
+                                titleTooLong = true
                             } else {
                                 titleTooLong = false
                                 billTitle = it
@@ -791,7 +791,7 @@ fun AddSplitBillScreen(
                             }
                         }
 
-                        // Saved groups: pick one from the dropdown (same width as the button)
+
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -827,7 +827,7 @@ fun AddSplitBillScreen(
                                         DropdownMenuItem(
                                             text = {
                                                 Text(
-                                                    // groups shared by a friend can be used but not changed
+
                                                     group.name + if (group.userId != userId) " (shared)" else "",
                                                     fontWeight = if (group.groupId == selectedGroupId) FontWeight.SemiBold else FontWeight.Normal
                                                 )
@@ -857,7 +857,7 @@ fun AddSplitBillScreen(
                                     }
                                 }
                                 HorizontalDivider(color = MoneeBorder)
-                                // Creating a group starts here, from the dropdown
+
                                 DropdownMenuItem(
                                     text = { Text("+ Create new group", color = MoneeAmber, fontWeight = FontWeight.SemiBold) },
                                     onClick = {
@@ -948,7 +948,7 @@ fun AddSplitBillScreen(
                             subtotal = subtotal,
                             isAmount = sstIsAmount,
                             onModeChange = { toAmount ->
-                                // keep the same charge when switching between % and RM
+
                                 if (toAmount && !sstIsAmount) sstAmountText = trimmedNumber(sstAmount)
                                 if (!toAmount && sstIsAmount && subtotal > 0) sstPercent = trimmedNumber(sstAmount / subtotal * 100.0, 4)
                                 sstIsAmount = toAmount
@@ -1006,7 +1006,7 @@ fun AddSplitBillScreen(
                     }
                 }
 
-                // Who pays what
+
                 if (expenseItems.isNotEmpty()) {
                     item {
                         Card(
@@ -1063,7 +1063,7 @@ fun AddSplitBillScreen(
                 item {
                     MoneeGradientButton(
                         onClick = {
-                            if (canCreate) createBill() else showErrors = true   // show what is missing
+                            if (canCreate) createBill() else showErrors = true
                         },
                         enabled = editLoaded && !uiState.isCreating,
                         modifier = Modifier
@@ -1106,7 +1106,7 @@ fun AddSplitBillScreen(
             currentParticipants = participants,
             start = dialogStart,
             onDismiss = { showManageDialog = false },
-            // The dialog stays open after adding someone, so several people can be added in a row
+
             onAddUser = { user ->
                 if (participants.none { it.id == user.id || it.userId == user.id }) {
                     participants = participants + TempParticipant(id = user.id, name = user.name, isUser = true, userId = user.id)
@@ -1121,7 +1121,7 @@ fun AddSplitBillScreen(
                 if (id != "m_$userId") {
                     participants = participants.filterNot { it.id == id }
                     Toast.makeText(context, "Participant removed", Toast.LENGTH_SHORT).show()
-                    // drop removed person from item assignments
+
                     expenseItems = expenseItems.map { st ->
                         st.copy(
                             assignedMemberIds = st.assignedMemberIds - id,
@@ -1130,7 +1130,7 @@ fun AddSplitBillScreen(
                     }
                 }
             },
-            // The group in use was edited: reload its people so the bill matches
+
             onGroupChanged = { groupId, name ->
                 if (groupId == selectedGroupId) selectGroup(groupId, name, announce = false)
             }
@@ -1138,9 +1138,9 @@ fun AddSplitBillScreen(
     }
 }
 
-// ==========================================
-// MANAGE DIALOG: add people / edit a group / create a group
-// ==========================================
+
+
+
 @Composable
 fun ManageGroupDialog(
     viewModel: SplitBillViewModel,
@@ -1157,7 +1157,7 @@ fun ManageGroupDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // Opened from "+ Create new group": New Group | Add People.  Otherwise: Add People | Edit Group.
+
     val pages = if (start == ManageStart.CREATE_GROUP)
         listOf(ManagePage.NEW_GROUP, ManagePage.ADD_PEOPLE)
     else
@@ -1172,13 +1172,13 @@ fun ManageGroupDialog(
         )
     }
 
-    // Add People page
+
     var searchUserId by remember { mutableStateOf("") }
     var nonUserName by remember { mutableStateOf("") }
-    var userIdError by remember { mutableStateOf<String?>(null) }      // shown after tapping Search with a bad ID
-    var guestNameTooLong by remember { mutableStateOf(false) }          // a 31st character was blocked
+    var userIdError by remember { mutableStateOf<String?>(null) }
+    var guestNameTooLong by remember { mutableStateOf(false) }
 
-    // Members of every saved group, so we know everyone the user has added before
+
     var groupMembers by remember { mutableStateOf<Map<String, List<GroupMember>>>(emptyMap()) }
     LaunchedEffect(uiState.groups) {
         val loaded = mutableMapOf<String, List<GroupMember>>()
@@ -1188,7 +1188,7 @@ fun ManageGroupDialog(
         groupMembers = loaded
     }
 
-    // Everyone added before = people in this bill + people from all saved groups (no duplicates)
+
     val knownPeople: List<TempParticipant> = remember(currentParticipants, groupMembers) {
         val result = LinkedHashMap<String, TempParticipant>()
         currentParticipants
@@ -1204,11 +1204,11 @@ fun ManageGroupDialog(
         result.values.toList()
     }
 
-    // New group form
+
     var newName by remember { mutableStateOf("") }
     var newSelected by remember { mutableStateOf(setOf<String>()) }
 
-    // Edit group page
+
     var editingGroup by remember { mutableStateOf<ParticipantGroup?>(null) }
     var editName by remember { mutableStateOf("") }
     var editSelected by remember { mutableStateOf(setOf<String>()) }
@@ -1284,7 +1284,7 @@ fun ManageGroupDialog(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 when (page) {
-                    // ===== Search & add a registered user, or add a guest =====
+
                     ManagePage.ADD_PEOPLE -> {
                         HintTitle("Search Registered User", "Find a Monee user by their User ID. Needs internet.", FontWeight.Medium)
                         Spacer(modifier = Modifier.height(8.dp))
@@ -1371,7 +1371,7 @@ fun ManageGroupDialog(
                             value = nonUserName,
                             onValueChange = {
                                 if (it.length > MAX_TEXT_LENGTH && it.length > nonUserName.length) {
-                                    guestNameTooLong = true       // typing past 30 is blocked
+                                    guestNameTooLong = true
                                 } else {
                                     guestNameTooLong = false
                                     nonUserName = it
@@ -1402,7 +1402,7 @@ fun ManageGroupDialog(
                             Text("+ Add Guest", fontWeight = FontWeight.SemiBold)
                         }
 
-                        // Current participants with remove buttons
+
                         Spacer(modifier = Modifier.height(20.dp))
                         HorizontalDivider(color = MoneeBorder)
                         Spacer(modifier = Modifier.height(12.dp))
@@ -1423,7 +1423,7 @@ fun ManageGroupDialog(
                         }
                     }
 
-                    // ===== Edit a saved group: rename it, add or remove people =====
+
                     ManagePage.EDIT_GROUP -> {
                         val group = editingGroup
                         if (group == null) {
@@ -1454,7 +1454,7 @@ fun ManageGroupDialog(
                                 }
 
                                 else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    // only your own groups can be edited
+
                                     uiState.groups.filter { it.userId == currentUserId }.forEach { g ->
                                         val count = groupMembers[g.groupId]?.size
                                         Card(
@@ -1520,7 +1520,7 @@ fun ManageGroupDialog(
                         }
                     }
 
-                    // ===== Create a new group (opened from the group dropdown) =====
+
                     ManagePage.NEW_GROUP -> {
                         GroupForm(
                             name = newName,
@@ -1547,7 +1547,7 @@ fun ManageGroupDialog(
                                         Toast.makeText(context, savedMessage("Group saved"), Toast.LENGTH_LONG).show()
                                         newName = ""
                                         newSelected = emptySet()
-                                        onDismiss()   // the new group now shows in the dropdown
+                                        onDismiss()
                                     },
                                     onError = { saving = false }
                                 )
@@ -1557,7 +1557,7 @@ fun ManageGroupDialog(
                 }
 
                 Spacer(modifier = Modifier.height(20.dp))
-                // Show the real error (e.g. a Supabase/RLS message) instead of failing silently
+
                 uiState.error?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     Spacer(modifier = Modifier.height(8.dp))
@@ -1575,7 +1575,7 @@ fun ManageGroupDialog(
     }
 }
 
-// Name field + everyone you have added before, with ticks to add / remove them from the group
+
 @Composable
 private fun GroupForm(
     name: String,
@@ -1588,9 +1588,9 @@ private fun GroupForm(
     onSave: () -> Unit
 ) {
     val selectedCount = people.count { personKey(it) in selected }
-    var nameTooLong by remember { mutableStateOf(false) }     // a 31st character was blocked
-    var nameTouched by remember { mutableStateOf(false) }     // tapped the field and left it
-    var showErrors by remember { mutableStateOf(false) }      // Save was tapped with problems
+    var nameTooLong by remember { mutableStateOf(false) }
+    var nameTouched by remember { mutableStateOf(false) }
+    var showErrors by remember { mutableStateOf(false) }
     val nameError: String? = when {
         nameTooLong || name.length > MAX_TEXT_LENGTH -> "Max 30 characters"
         (nameTouched || showErrors) && name.isBlank() -> "Group name is required"
@@ -1602,7 +1602,7 @@ private fun GroupForm(
             value = name,
             onValueChange = {
                 if (it.length > MAX_TEXT_LENGTH && it.length > name.length) {
-                    nameTooLong = true            // typing past 30 is blocked
+                    nameTooLong = true
                 } else {
                     nameTooLong = false
                     onNameChange(it)
@@ -1677,7 +1677,7 @@ private fun GroupForm(
         MoneeGradientButton(
             onClick = {
                 val valid = name.isNotBlank() && name.trim().length <= MAX_TEXT_LENGTH && selectedCount > 0
-                if (valid) onSave() else showErrors = true      // show what is missing
+                if (valid) onSave() else showErrors = true
             },
             enabled = !saving,
             modifier = Modifier
@@ -1702,7 +1702,7 @@ fun WrapParticipantsChips(participants: List<TempParticipant>) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         participants.forEach { member ->
-            // You / registered users get the yellow gradient, guests the plain white chip
+
             MoneeChip(selected = member.isUser) {
                 Text(member.name, fontSize = 14.sp)
             }
@@ -1710,9 +1710,9 @@ fun WrapParticipantsChips(participants: List<TempParticipant>) {
     }
 }
 
-// ==========================================
-// EXPENSE ITEM CARD
-// ==========================================
+
+
+
 @SuppressLint("DefaultLocale")
 @Composable
 fun ExpenseItemCard(
@@ -1723,7 +1723,7 @@ fun ExpenseItemCard(
     showErrors: Boolean = false
 ) {
     var showAssignDropdown by remember { mutableStateOf(false) }
-    // Error state: "too long" flags are set when a key press is blocked; "touched" = tapped and left
+
     var descTooLong by remember(itemState.item.splitItemId) { mutableStateOf(false) }
     var descTouched by remember(itemState.item.splitItemId) { mutableStateOf(false) }
     var priceTooLong by remember(itemState.item.splitItemId) { mutableStateOf(false) }
@@ -1738,7 +1738,7 @@ fun ExpenseItemCard(
     }
     var quantityText by remember(itemId) { mutableStateOf(itemState.item.quantity.toString()) }
 
-    // Which person's box is being typed in (its text is kept as typed), and everyone's values when that edit began
+
     var editingId by remember(itemId) { mutableStateOf<String?>(null) }
     var editText by remember(itemId) { mutableStateOf("") }
     var baseValues by remember(itemId) { mutableStateOf<Map<String, Double>>(emptyMap()) }
@@ -1756,7 +1756,7 @@ fun ExpenseItemCard(
         border = BorderStroke(1.dp, MoneeBorder)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            // Header: total + remove
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1774,7 +1774,7 @@ fun ExpenseItemCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Editable description / amount / quantity
+
             val descError: String? = when {
                 descTooLong || itemState.item.description.length > MAX_TEXT_LENGTH -> "Max 30 characters"
                 (descTouched || showErrors) && itemState.item.description.isBlank() -> "Item name is required"
@@ -1784,7 +1784,7 @@ fun ExpenseItemCard(
                 value = itemState.item.description,
                 onValueChange = {
                     if (it.length > MAX_TEXT_LENGTH && it.length > itemState.item.description.length) {
-                        descTooLong = true            // typing past 30 is blocked
+                        descTooLong = true
                     } else {
                         descTooLong = false
                         onUpdate(itemState.copy(item = itemState.item.copy(description = it)))
@@ -1810,7 +1810,7 @@ fun ExpenseItemCard(
                     onValueChange = { text ->
                         if (text.matches(DECIMAL_REGEX)) {
                             if (digitCount(text) > MAX_AMOUNT_DIGITS) {
-                                priceTooLong = true   // 13th digit is blocked
+                                priceTooLong = true
                             } else {
                                 priceTooLong = false
                                 amountText = text
@@ -1838,11 +1838,11 @@ fun ExpenseItemCard(
                     onValueChange = { text ->
                         if (text.all { it.isDigit() }) {
                             if (text.length > MAX_QTY_DIGITS) {
-                                qtyTooLong = true     // 4th digit is blocked
+                                qtyTooLong = true
                             } else {
                                 qtyTooLong = false
                                 quantityText = text
-                                // blank or 0 stays invalid (0) until the user fixes it
+
                                 val q = text.toIntOrNull() ?: 0
                                 onUpdate(rescaleAmounts(itemState.copy(item = itemState.item.copy(quantity = q))))
                             }
@@ -1861,7 +1861,7 @@ fun ExpenseItemCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Assign to
+
             Text(
                 "Assigned to",
                 style = MaterialTheme.typography.labelMedium,
@@ -1893,7 +1893,7 @@ fun ExpenseItemCard(
                             onClick = {
                                 val newAssignees =
                                     if (selected) assignees - p.id else assignees + p.id
-                                // Reset to an equal split whenever the assignees change
+
                                 onUpdate(
                                     itemState.copy(
                                         assignedMemberIds = newAssignees,
@@ -1921,7 +1921,7 @@ fun ExpenseItemCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Split mode toggle
+
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 MoneeChip(
                     selected = itemState.splitMode == "equal",
@@ -1946,7 +1946,7 @@ fun ExpenseItemCard(
                 MoneeChip(
                     selected = itemState.splitMode == "amount",
                     onClick = {
-                        // start from an equal split in RM; the user then adjusts the amounts
+
                         val amts =
                             if (assignees.all { itemState.amounts.containsKey(it) }) itemState.amounts
                             else equalAmounts(assignees, itemTotal)
@@ -1982,7 +1982,7 @@ fun ExpenseItemCard(
                     val member = participants.find { it.id == memberId }
                     val amt = itemState.amounts[memberId] ?: 0.0
                     val pct = if (itemTotal > 0) amt / itemTotal * 100.0 else 0.0
-                    // The box being typed in keeps its own text (so "5." stays); the others follow the rebalanced values
+
                     val textValue =
                         if (editingId == memberId) editText else String.format(java.util.Locale.US, "%.2f", amt)
 
@@ -2008,7 +2008,7 @@ fun ExpenseItemCard(
                                             editingId = memberId
                                         }
                                         editText = newText
-                                        // the others share what is left of the item total
+
                                         val newAmts = rebalance(
                                             baseValues, assignees, memberId,
                                             newText.toDoubleOrNull() ?: 0.0, itemTotal
@@ -2088,7 +2088,7 @@ fun ExpenseItemCard(
                                             editingId = memberId
                                         }
                                         editText = newText
-                                        // the others share what is left of 100%
+
                                         val newPcts = rebalance(
                                             baseValues, assignees, memberId,
                                             newText.toDoubleOrNull() ?: 0.0, 100.0
@@ -2139,9 +2139,9 @@ fun ExpenseItemCard(
     }
 }
 
-// ==========================================
-// PREVIEW (the full screen needs a ViewModel, so preview the pieces)
-// ==========================================
+
+
+
 @Preview(showBackground = true, name = "Participants chips")
 @Composable
 fun ParticipantsChipsPreview() {

@@ -5,9 +5,6 @@ import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.abs
 
-// ==========================================
-// RESULT MODEL
-// ==========================================
 data class ReceiptItem(
     val name: String,
     val quantity: Int,
@@ -24,35 +21,23 @@ data class ReceiptData(
     val sstAmount: Double?,
     val serviceChargeAmount: Double?,
     val total: Double?,
-    // Rates are derived from the printed AMOUNTS (tax / subtotal) so that the app's total
-    // matches the receipt even when SST was charged on subtotal + service charge.
     val sstPercent: Double?,
     val serviceChargePercent: Double?,
-    val warnings: List<String>,           // things the user should double-check
+    val warnings: List<String>,
     val rawText: String = ""
 ) {
     val hasAnything: Boolean get() = items.isNotEmpty() || total != null
 }
 
-// ==========================================
-// PARSER: OCR rows of text -> ReceiptData
-// Pure Kotlin (no Android), so it can be unit tested on the JVM.
-// ==========================================
 object ReceiptParser {
 
     private val RM = Regex("""\b(?:RM|MYR)\s*(?=\d)""", RegexOption.IGNORE_CASE)
-    // OCR often reads the decimal point as a comma: "12,50" -> "12.50" (but never "1,299")
     private val COMMA_DECIMAL = Regex("""(?<=\d),(?=\d{2}(?!\d))""")
-    // ... or leaves a gap around the dot: "19. 00" -> "19.00"
     private val SPACED_DECIMAL = Regex("""(?<=\d)\s*\.\s*(?=\d{2}(?!\d))""")
-    // OCR reads the "$" currency sign as "S" ("1x Pants S59.00"), so it ends up in the item name
     private val CURRENCY_TAIL = Regex("""\s+[S$]$""")
-    // SPACED_CENTS
     private val SPACED_CENTS = Regex("""(?<![A-Za-z])([S$]\s?\d{1,6})\s(\d{2})$""")
 
-    // PRICE_TOKEN
     private val PRICE_TOKEN = Regex("""(?<![A-Za-z0-9])[S$]?\s?([0-9OSIliB]{1,7})([.,])([0-9OSIliB]{2})(?![A-Za-z0-9])""")
-    // 12.50 / 1,299.00 (not 6.00% and not part of a longer number)
     private val AMT = Regex("""(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})(?!\d)(?!\s*%)""")
     private val PCT = Regex("""(\d{1,2}(?:\.\d+)?)\s*%""")
 
@@ -78,25 +63,20 @@ object ReceiptParser {
         RegexOption.IGNORE_CASE
     )
 
-    // ----- merchant name detection -----
-    // Lines that can never be the shop name
     private val MERCHANT_HARD_SKIP = Regex(
         """receipt|invoice|welcome|thank|\btel\b|phone|\bfax\b|www|http|@|\b(?:reg|roc|ssm|tin)\b|co\.?\s*reg|company\s*no|(?:gst|sst)\s*(?:id|no|reg)|\(\s*[\w-]+\s*\)|[&=?]|\S{25,}""",
         RegexOption.IGNORE_CASE
     )
-    // Words that make a line look like an address
     private val ADDRESS_WORDS = Regex(
         """\b(?:street|avenue|road|boulevard|blvd|jalan|jln|lorong|lrg|taman|tmn|bandar|seksyen|section|persiaran|lebuh|kampung|kg|bukit|lot|level|tingkat|blok|block|unit|ground\s*floor|kuala\s*lumpur|selangor|penang|pulau\s*pinang|johor|perak|sabah|sarawak|melaka|malacca|negeri\s*sembilan|kedah|kelantan|terengganu|pahang|perlis|putrajaya|labuan|malaysia)\b|\bno\.?\s*\d|\d{5}""",
         RegexOption.IGNORE_CASE
     )
-    // Words that make a line look like a business name
     private val COMPANY_WORDS = Regex(
         """\b(?:sdn\.?\s*bhd|bhd|enterprise|enterprises|restoran|restaurant|cafe|kedai|mart|mini\s*market|minimarket|supermarket|store|stores|bakery|kopitiam|trading|resources|pharmacy|farmasi|mamak|bistro|coffee|food|foods|kitchen|catering|gerai|warung|bbq|steamboat|tea|bubble)\b|café""",
         RegexOption.IGNORE_CASE
     )
 
     private val NAME_NOISE = Regex("""^[\W_]+|[\W_]+$""")
-    // "1x Tshirt" / "2 Teh Tarik": group 2 is the optional "x"
     private val LEAD_QTY = Regex("""^(\d{1,2})\s*([xX*])?\s+(?=[A-Za-z])""")
     private val TRAIL_X = Regex("""\s[xX]\s*(\d{1,2})$""")
     private val TRAIL_NUM = Regex("""\s(\d{1,2})$""")
@@ -112,7 +92,6 @@ object ReceiptParser {
 
     private data class Amt(val range: IntRange, val value: Double)
 
-    // ---------- helpers ----------
     private fun digitsOf(s: String): String = s.map {
         when (it) {
             'O' -> '0'
@@ -123,7 +102,6 @@ object ReceiptParser {
         }
     }.joinToString("")
 
-    // Rewrites every price-looking token as plain digits and drops its currency sign
     private fun fixPrices(line: String): String = PRICE_TOKEN.replace(line) { m ->
         val whole = m.groupValues[1]
         // needs at least one real digit, otherwise it is a word ("Bill.50")
@@ -167,7 +145,6 @@ object ReceiptParser {
         }
     }
 
-    // ---------- date (Malaysian receipts are day-first) ----------
     private val DATE_YMD = Regex("""(?<!\d)(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})(?!\d)""")
     private val DATE_DMY = Regex("""(?<!\d)(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})(?!\d)""")
     private val DATE_DMY2 = Regex("""(?<!\d)(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2})(?!\d)""")
@@ -176,7 +153,6 @@ object ReceiptParser {
         RegexOption.IGNORE_CASE
     )
 
-    // 20/11/2026 is day/month; 03/18/2026 can only be month/day (there is no month 18)
     private fun dayFirstOrMonthFirst(year: Int, first: Int, second: Int): LocalDate =
         if (second in 1..12) LocalDate.of(year, second, first) else LocalDate.of(year, first, second)
 
@@ -222,7 +198,6 @@ object ReceiptParser {
         return null
     }
 
-    // ---------- merchant ----------
     private fun editDistance(a: String, b: String): Int {
         val dp = IntArray(b.length + 1) { it }
         for (i in 1..a.length) {
@@ -237,15 +212,11 @@ object ReceiptParser {
         return dp[b.length]
     }
 
-    // "REGEIPT" (OCR typo for RECEIPT) is a heading, not a shop name
     private fun looksLikeDocTitle(line: String): Boolean =
         line.lowercase(Locale.ROOT).split(Regex("""[^a-z]+""")).any { w ->
             w.length >= 5 && listOf("receipt", "invoice").any { editDistance(w, it) <= 2 }
         }
 
-    // Scores the first lines: business-name words and being near the top raise the score,
-    // address words, postcodes, commas and digits lower it. Returns null rather than guess
-    // an address, so the user just types the title.
     private fun merchant(lines: List<String>): String? {
         var best: String? = null
         var bestScore = Int.MIN_VALUE
@@ -275,7 +246,6 @@ object ReceiptParser {
         return if (bestScore >= 0) best?.let { titleCase(it) } else null
     }
 
-    // ---------- one item line: "2 x Nasi Lemak 25.00" ----------
     private fun parseItem(line: String): ReceiptItem? {
         val a = amounts(line)
         if (a.isEmpty()) return null
@@ -329,14 +299,10 @@ object ReceiptParser {
         )
     }
 
-    // ==========================================
-    // PUBLIC ENTRY POINT
-    // ==========================================
     fun parse(rows: List<String>, today: LocalDate = LocalDate.now()): ReceiptData {
         val lines = rows.map { norm(it) }.filter { it.isNotEmpty() }
         val kinds = lines.map { kindOf(it) }
 
-        // Items live above the first summary line (subtotal / tax / total / payment)
         val firstSummary = kinds.indexOfFirst { it in SUMMARY_KINDS }.let { if (it < 0) lines.size else it }
 
         val warnings = mutableListOf<String>()
@@ -376,7 +342,6 @@ object ReceiptParser {
 
         val basis = subtotal ?: itemsSum
 
-        // Rate that reproduces the printed amount, as simple as possible (6, 6.6, 8.875 ...)
         fun pct(amount: Double?, line: String?): Double? {
             if (amount == null) return null
             if (basis > 0) {
@@ -394,7 +359,6 @@ object ReceiptParser {
         var sstPct = pct(sst, sstLine?.first)
         var scPct = pct(sc, scLine?.first)
 
-        // Total equals the items => the tax line is only informational (prices already include it)
         if (total != null && ((sst ?: 0.0) > 0 || (sc ?: 0.0) > 0) && abs(total - basis) <= 0.10) {
             sst = null; sc = null; sstPct = null; scPct = null
             warnings += "Prices already include tax/service charge, so none was added."

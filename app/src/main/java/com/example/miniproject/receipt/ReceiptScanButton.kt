@@ -40,12 +40,6 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-/**
- * "Scan" / "Upload" card in the Monee style. "Scan" opens ML Kit's document scanner, which finds
- * the receipt edges, flattens the perspective and cleans the image before OCR. Runs OCR on the
- * result and hands the parsed receipt to [onResult] so the caller can pre-fill its form.
- * Nothing is saved here: the user reviews and edits the form first.
- */
 @Composable
 fun ReceiptScanButton(
     modifier: Modifier = Modifier,
@@ -81,7 +75,6 @@ fun ReceiptScanButton(
         }
     }
 
-    // Reads several images in order; one unreadable receipt doesn't stop the others
     fun scanMany(uris: List<Uri>) {
         if (uris.isEmpty()) return
         scope.launch {

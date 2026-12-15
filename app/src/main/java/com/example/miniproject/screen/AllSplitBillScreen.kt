@@ -30,14 +30,10 @@ import com.example.miniproject.ui.theme.moneeFieldColors
 import com.example.miniproject.viewmodel.SplitBillViewModel
 import java.util.Locale
 
-// created_at arrives as an ISO timestamp; a bill without one is still waiting to sync (made offline), so it is the newest
+
 private fun createdAtMillis(raw: String?): Long =
     raw?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: Long.MAX_VALUE
 
-/**
- * Every split bill (all months), newest first, with a search box.
- * Tapping a bill opens its details; deleting stays on the Split bills screen.
- */
 @Composable
 fun AllSplitBillsScreen(
     userId: String,
@@ -52,7 +48,7 @@ fun AllSplitBillsScreen(
         viewModel.loadAllBills(userId)
     }
 
-    val bills = uiState.bills   // every bill, filled by loadAllBills
+    val bills = uiState.bills
     val results = remember(bills, query) {
         val q = query.trim()
         val matches = if (q.isEmpty()) {
@@ -66,9 +62,9 @@ fun AllSplitBillsScreen(
                         String.format(Locale.US, "%.2f", b.totalAmount).contains(q)
             }
         }
-        // Newest bill date first; on the same date, the most recently created one first
+
         matches.sortedWith(
-            compareByDescending<SplitBill> { it.billDate.take(10) }   // ISO dates sort correctly as text
+            compareByDescending<SplitBill> { it.billDate.take(10) }
                 .thenByDescending { createdAtMillis(it.createdAt) }
         )
     }
@@ -105,7 +101,7 @@ fun AllSplitBillsScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Shows the offline notice (and hides itself when the phone is back online)
+
             OfflineStatus(Modifier)
 
             OutlinedTextField(

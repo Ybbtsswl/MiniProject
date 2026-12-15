@@ -9,12 +9,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/**
- * Tells the app whether the phone is online.
- *  - hasNetwork: the phone is connected to something that should reach the internet
- *  - failed: a real request just failed because of the network (e.g. Wi-Fi without internet)
- * isOnline (shown in the banner) = hasNetwork && !failed
- */
 object NetworkMonitor {
     private const val TAG = "NetworkMonitor"
 
@@ -48,8 +42,6 @@ object NetworkMonitor {
                 }
             })
         } catch (e: SecurityException) {
-            // ACCESS_NETWORK_STATE is missing from the manifest: we can't watch the network,
-            // so assume online and let failed requests switch the app to offline mode
             Log.w(TAG, "Add ACCESS_NETWORK_STATE to AndroidManifest.xml", e)
             manager = null
             hasNet = true
@@ -57,7 +49,6 @@ object NetworkMonitor {
         }
     }
 
-    /** True when the phone has a network connection (used to decide whether to even try the server). */
     fun isOnlineNow(): Boolean {
         val cm = manager ?: return true
         return try {
@@ -67,7 +58,6 @@ object NetworkMonitor {
         }
     }
 
-    /** Call with false after a request failed because of the network, true after one succeeded. */
     fun reportReachable(ok: Boolean) {
         synchronized(this) { failed = !ok }
         publish()

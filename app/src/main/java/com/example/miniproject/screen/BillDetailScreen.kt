@@ -45,7 +45,7 @@ import java.text.NumberFormat
 import java.util.*
 
 private fun formatCurrency(amount: Double): String {
-    // Always "RM": the device's currency formatting can print a generic sign instead
+    
     val f = NumberFormat.getNumberInstance(Locale.US).apply {
         minimumFractionDigits = 2
         maximumFractionDigits = 2
@@ -75,9 +75,9 @@ fun SplitBillDetailScreen(
     currentUserId: String = "",
     errorMessage: String? = null,
     onBack: () -> Unit = {},
-    onEdit: () -> Unit = {},                  // creator only, while the bill is not settled
-    onDelete: () -> Unit = {},                // creator only
-    onSettleMember: (String) -> Unit = {},   // memberId -> marks all of their shares paid
+    onEdit: () -> Unit = {},                  
+    onDelete: () -> Unit = {},                
+    onSettleMember: (String) -> Unit = {},   
     onSettleBill: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -90,8 +90,8 @@ fun SplitBillDetailScreen(
         Toast.makeText(context, "Bill marked as settled", Toast.LENGTH_SHORT).show()
     }
 
-    // The signed-in user's real name (profile). Bills saved by older versions stored the creator
-    // as the word "You", so that word is replaced by a real name when we can.
+    
+    
     var myName by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(currentUserId) {
         if (currentUserId.isNotEmpty()) {
@@ -104,11 +104,11 @@ fun SplitBillDetailScreen(
         when {
             !m.name.trim().equals("You", ignoreCase = true) -> m.name
             m.userId != null && m.userId == currentUserId -> myName ?: m.name
-            else -> "Bill creator"      // someone else's old bill: their real name was never saved
+            else -> "Bill creator"      
         }
     }
 
-    // The creator is the payer: they are saved as payerId on every item
+    
     val payerMemberId = items.firstNotNullOfOrNull { it.payerId }
     val payer = members.find { it.splitMemberId == payerMemberId } ?: members.firstOrNull()
     val payerName = payer?.let(nameOf) ?: ""
@@ -117,18 +117,18 @@ fun SplitBillDetailScreen(
     val currentMemberId = currentMember?.splitMemberId
     val isPayer = currentMemberId != null && currentMemberId == payer?.splitMemberId
 
-    // A member has one allocation per item, so add them all up
+    
     val myAllocs = allocations.filter { it.splitMemberId == currentMemberId }
     val myShare = myAllocs.sumOf { it.shareAmount }
     val isSettled = myAllocs.isNotEmpty() && myAllocs.all { it.isPaid }
 
     val isBillSettled = splitBill.status.equals("SETTLED", ignoreCase = true)
 
-    // Only the creator (the payer) can edit, delete or settle the bill.
-    // Participants can view it and mark their own share as paid.
+    
+    
     val isCreator = currentUserId.isNotEmpty() && payer?.userId == currentUserId
     var showDeleteDialog by remember { mutableStateOf(false) }
-    // Once anyone other than the creator has marked their share as paid, the bill is locked
+    
     val hasPaidMembers = allocations.any { it.isPaid && it.splitMemberId != payer?.splitMemberId }
 
     val others = members.filter { it.splitMemberId != payer?.splitMemberId }
@@ -200,7 +200,7 @@ fun SplitBillDetailScreen(
             ) {
                 item { Spacer(modifier = Modifier.height(4.dp)) }
 
-                // Shows the offline notice (and hides itself when the phone is back online)
+                
                 item { OfflineStatus(Modifier) }
 
                 errorMessage?.let { msg ->
@@ -280,9 +280,9 @@ fun SplitBillDetailScreen(
     }
 }
 
-// ==========================================
-// 🧩 BILL SUMMARY CARD
-// ==========================================
+
+
+
 @Composable
 fun BillSummaryCard(bill: SplitBill, memberCount: Int, payerName: String, isSettled: Boolean) {
     Box(
@@ -330,9 +330,9 @@ fun BillSummaryCard(bill: SplitBill, memberCount: Int, payerName: String, isSett
     }
 }
 
-// ==========================================
-// 🧩 ITEMIZED BILL SECTION
-// ==========================================
+
+
+
 @Composable
 fun ItemizedBillSection(
     itemsWithMembers: List<Pair<SplitItem, List<String>>>,
@@ -393,9 +393,9 @@ fun ItemRow(name: String, assignedTo: String, amount: Double) {
     }
 }
 
-// ==========================================
-// 🧩 CONTRIBUTIONS SECTION
-// ==========================================
+
+
+
 @Composable
 fun ContributionsSection(
     members: List<SplitMember>,
@@ -509,9 +509,9 @@ fun StatusBadge(
     }
 }
 
-// ==========================================
-// 🧩 YOUR SETTLEMENT SECTION (settle buttons live here)
-// ==========================================
+
+
+
 @Composable
 fun YourSettlementSection(
     isBillSettled: Boolean,

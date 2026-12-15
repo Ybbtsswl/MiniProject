@@ -105,7 +105,7 @@ fun ExpenseScreen(
     }
     val monthlyTotal = expenses.sumOf { it.amount }
 
-    // Status bar + camera cut-out (top) and the sides, so the header is never covered
+
     val topInsets = WindowInsets.systemBars
         .union(WindowInsets.displayCutout)
         .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
@@ -128,7 +128,7 @@ fun ExpenseScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // A real button now: 48dp touch target, ripple, screen-reader label
+
                 IconButton(onClick = onBack) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
@@ -142,7 +142,7 @@ fun ExpenseScreen(
                     fontWeight = FontWeight.SemiBold,
                     color = MoneeInk
                 )
-                // same width as the back button so the title stays centred
+
                 Spacer(modifier = Modifier.width(48.dp))
             }
 
@@ -150,7 +150,7 @@ fun ExpenseScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Month selector and total in one card, same style as the Split bills screen
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -196,7 +196,7 @@ fun ExpenseScreen(
                                 message = "Tap the month to pick another one."
                             )
                         }
-                        // no going past the current month
+
                         val canGoNext = YearMonth.parse(selectedMonth).isBefore(YearMonth.now())
                         IconButton(
                             onClick = {
@@ -230,7 +230,7 @@ fun ExpenseScreen(
                         color = MoneeInk,
                         modifier = Modifier.padding(top = 8.dp)
                     )
-                    // Compared with last month's real total (hidden until it has loaded)
+
                     val previousTotal = uiState.previousMonthTotal
                     if (previousTotal != null) {
                         val change = if (previousTotal > 0.0) (monthlyTotal - previousTotal) / previousTotal * 100 else 0.0
@@ -414,7 +414,7 @@ fun ExpenseScreen(
             }
         }
 
-        // Add button with a soft white fade so list items don't run into it
+
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -422,7 +422,7 @@ fun ExpenseScreen(
                 .background(
                     Brush.verticalGradient(listOf(Color.Transparent, MoneeSurface))
                 )
-                .navigationBarsPadding()          // stay clear of the gesture / nav bar
+                .navigationBarsPadding()
                 .padding(top = 24.dp, bottom = 16.dp)
         ) {
             MoneeGradientButton(
@@ -547,7 +547,7 @@ private fun TabItem(
     }
 }
 
-// internal: also used by AllExpensesScreen. Pass onItemClick = null for a non-clickable row.
+
 @Composable
 internal fun ExpenseItemRow(
     exp: Expense,
@@ -628,10 +628,10 @@ fun EditExpenseDialog(
     var description by remember { mutableStateOf(expense.description ?: "") }
     var descriptionError by remember { mutableStateOf(false) }
     var selectedCategoryId by remember { mutableStateOf(expense.categoryId) }
-    var selectedDate by remember { mutableStateOf(expense.date) }   // yyyy-MM-dd
+    var selectedDate by remember { mutableStateOf(expense.date) }
     var showDatePicker by remember { mutableStateOf(false) }
 
-    // The date as a LocalDate; null when it can't be read. An expense can't be dated in the future.
+
     val parsedDate = runCatching { LocalDate.parse(selectedDate) }.getOrNull()
     val dateInFuture = parsedDate != null && parsedDate.isAfter(LocalDate.now())
 
@@ -700,7 +700,7 @@ fun EditExpenseDialog(
                         value = amount,
                         onValueChange = {
                             if (it.count { c -> c.isDigit() } > 12) {
-                                amountError = "Amount cannot exceed 12 digits"   // typing past 12 is blocked
+                                amountError = "Amount cannot exceed 12 digits"
                             } else {
                                 amount = it
                                 amountError = null
@@ -751,7 +751,7 @@ fun EditExpenseDialog(
                         color = MoneeMuted
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    // Tap to change the date; days after today are greyed out in the picker
+
                     Box {
                         OutlinedTextField(
                             value = selectedDate,
@@ -858,8 +858,8 @@ fun EditExpenseDialog(
 
     if (showDatePicker) {
         val today = LocalDate.now()
-        // small fixed year range + a start date inside it: keeps the calendar stable after using
-        // the pen (keyboard) mode
+
+
         val start = parsedDate?.takeIf { !it.isAfter(today) && it.year >= 2000 } ?: today
         val pickerState = rememberDatePickerState(
             initialSelectedDateMillis = start.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
@@ -897,19 +897,19 @@ fun EditExpenseDialog(
         ) {
             DatePicker(
                 state = pickerState,
-                showModeToggle = false,   // no pen icon: switching modes made the calendar shake
+                showModeToggle = false,
                 colors = DatePickerDefaults.colors(
-                    // Header / Top bar
+
                     titleContentColor = MoneeInk,
                     headlineContentColor = MoneeInk,
-                    // Calendar grid
+
                     selectedDayContainerColor = MoneeYellow,
                     selectedDayContentColor = Color.White,
                     todayDateBorderColor = MoneeYellow,
                     todayContentColor = MoneeYellow,
-                    // Month / Year selector
+
                     navigationContentColor = MoneeYellow,
-                    // Backgrounds
+
                     containerColor = Color.White,
                     disabledDayContentColor = Color.Gray
                 )

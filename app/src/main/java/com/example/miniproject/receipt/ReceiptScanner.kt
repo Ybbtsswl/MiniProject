@@ -20,7 +20,6 @@ private data class OcrLine(val text: String, val left: Int, val centerY: Double,
 object ReceiptScanner {
 
     suspend fun scan(context: Context, uri: Uri): ReceiptData {
-        // fromFilePath also applies the photo's EXIF rotation
         val image = withContext(Dispatchers.IO) { InputImage.fromFilePath(context, uri) }
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         try {
@@ -33,7 +32,6 @@ object ReceiptScanner {
         }
     }
 
-    // The rule parser says so itself when something does not add up or needs a manual step
     private fun rulesLookConsistent(d: ReceiptData): Boolean =
         d.total != null && d.items.isNotEmpty() &&
                 d.warnings.none { it.startsWith("Items ") || it.startsWith("Discount") || it.startsWith("No items") }
@@ -44,14 +42,14 @@ object ReceiptScanner {
         val ai = ReceiptAiParser.parse(rows)
 
         val chosen = when {
-            ai == null -> rules                                   // offline / not logged in / error
-            ai.consistent -> ai.data                              // AI numbers add up: best case
-            rulesLookConsistent(rules) ->                         // only the rules add up: keep them,
-                rules.copy(                                       // but take what they are missing from the AI
+            ai == null -> rules
+            ai.consistent -> ai.data
+            rulesLookConsistent(rules) ->
+                rules.copy(
                     merchant = rules.merchant ?: ai.data.merchant,
                     date = rules.date ?: ai.data.date
                 )
-            ai.data.hasAnything -> ai.data                        // neither adds up: AI + review warnings
+            ai.data.hasAnything -> ai.data
             else -> rules
         }
         Log.i(

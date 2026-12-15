@@ -23,11 +23,10 @@ import com.example.miniproject.ui.theme.MoneeInk
 import com.example.miniproject.ui.theme.MoneeYellowSoft
 import kotlinx.coroutines.delay
 
-/** A small bar that tells the user about the connection and about changes waiting to sync. */
 @Composable
 fun OfflineStatus(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    remember { OfflineSync.init(context); true }   // safe to call many times
+    remember { OfflineSync.init(context); true }
 
     val online by OfflineSync.isOnline.collectAsStateWithLifecycle()
     val pending by OfflineSync.pendingCount.collectAsStateWithLifecycle()
