@@ -74,14 +74,14 @@ import androidx.compose.material.icons.filled.Close
 import com.example.miniproject.screen.management.MoneeDateField
 import com.example.miniproject.ui.theme.MoneeTextDark
 
-// One scanned receipt waiting to become an expense (everything stays editable)
+
 private data class ReceiptDraft(
     val id: String = UUID.randomUUID().toString(),
     val description: String = "",
     val amount: String = "",
-    val date: String = LocalDate.now().toString(),   // yyyy-MM-dd
+    val date: String = LocalDate.now().toString(),
     val categoryId: String? = null,
-    val manual: Boolean = false                      // added with "Add another expense"
+    val manual: Boolean = false
 )
 
 private data class IncomeDraft(
@@ -101,7 +101,7 @@ private fun incomeDraftIsValid(draft: IncomeDraft): Boolean =
         draft.categoryId != null &&
         draft.description.length <= 30
 
-// addExpense reports back through a callback; this lets us save several one after another
+
 private suspend fun ExpenseViewModel.addExpenseAndWait(expense: Expense): Pair<Boolean, String> =
     suspendCancellableCoroutine { cont ->
         addExpense(expense) { success, message ->
@@ -109,11 +109,11 @@ private suspend fun ExpenseViewModel.addExpenseAndWait(expense: Expense): Pair<B
         }
     }
 
-// A date that is after today (the device's date) is in the future
+
 private fun isFutureDate(date: LocalDate?): Boolean = date != null && date.isAfter(LocalDate.now())
 
-// Supabase stores amounts as numeric(12, 2): at most 10 digits before the
-// decimal point and 2 digits after it (12 digits of precision in total).
+
+
 private fun amountLimitError(value: String): String? {
     val parts = value.split('.')
     val integerDigits = parts.firstOrNull()?.trimStart('0')?.length ?: 0
@@ -123,7 +123,7 @@ private fun amountLimitError(value: String): String? {
     } else null
 }
 
-// A draft can be saved when its amount, date, category and description are all valid
+
 private fun draftIsValid(d: ReceiptDraft): Boolean {
     val date = runCatching { LocalDate.parse(d.date) }.getOrNull()
     return amountLimitError(d.amount) == null &&
@@ -139,7 +139,7 @@ private fun draftFromReceipt(r: ReceiptData): ReceiptDraft {
             (r.subtotal ?: found.sumOf { it.lineTotal }) +
                     (r.sstAmount ?: 0.0) + (r.serviceChargeAmount ?: 0.0)
         }
-    // A scanned date in the future (misread digits) is ignored: the draft starts on today
+
     val validDate = r.date?.takeIf { iso ->
         val parsed = runCatching { LocalDate.parse(iso) }.getOrNull()
         parsed != null && !isFutureDate(parsed)
@@ -197,15 +197,15 @@ fun AddTransactionScreen(
     val incomeRepository = remember { IncomeRepository() }
     val saveScope = rememberCoroutineScope()
 
-    // The date shown in the form as a LocalDate (null if it can't be read)
+
     fun formDate(): LocalDate? = runCatching {
         LocalDate.parse(displayDate, DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
     }.getOrNull()
 
-    // A description longer than 30 can come from a scanned receipt's name
+
     val descTooLong = description.length > 30
 
-    // Checks every field of the form and shows an error under each one that is wrong
+
     fun validateForm(): Boolean {
         val v = amount.toDoubleOrNull()
         amountError = when {
@@ -225,11 +225,11 @@ fun AddTransactionScreen(
         return amountError == null && categoryError == null && !descTooLong && !dateBad
     }
 
-    // Load categories from ViewModel
+
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     val isLoadingCategories by viewModel.isLoadingCategories.collectAsStateWithLifecycle()
 
-    // ✅ Load categories when screen opens
+
     LaunchedEffect(userId) {
         viewModel.loadCategories(userId)
     }
@@ -247,11 +247,11 @@ fun AddTransactionScreen(
         isLoadingIncomeCategories = false
     }
 
-    // Pre-fill the form from a scanned receipt. Nothing is saved: the user reviews and edits first.
+
     fun applyReceipt(r: ReceiptData) {
         scanError = null
 
-        // The receipt's own total is what was actually paid; rebuild it only if it could not be read
+
         val total = r.total
             ?: r.items.takeIf { it.isNotEmpty() }?.let { found ->
                 (r.subtotal ?: found.sumOf { it.lineTotal }) +
@@ -264,12 +264,12 @@ fun AddTransactionScreen(
         r.date?.let { iso ->
             try {
                 val scanned = LocalDate.parse(iso)
-                // a scanned date in the future is a misread: keep the current date instead
+
                 if (!isFutureDate(scanned)) {
                     displayDate = scanned.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
                 }
             } catch (e: Exception) {
-                // keep the current date if the scanned one cannot be used
+
             }
         }
 
@@ -277,9 +277,9 @@ fun AddTransactionScreen(
         Toast.makeText(context, "Receipt scanned. Please review the details", Toast.LENGTH_SHORT).show()
     }
 
-    // One receipt into an empty form keeps the old behaviour (fills the form).
-    // Several receipts, or a receipt when the form is already in use, become a list of
-    // expenses that are all saved together.
+
+
+
     fun applyReceipts(list: List<ReceiptData>) {
         val formEmpty = amount.isBlank() && description.isBlank()
         if (list.size == 1 && formEmpty && drafts.isEmpty()) {
@@ -327,7 +327,7 @@ fun AddTransactionScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Income / Expense toggle
+
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
@@ -353,7 +353,7 @@ fun AddTransactionScreen(
                                         selectedCategoryId = null
                                         selectedIncomeCategoryId = null
                                         categoryError = null
-                                        // an income may be dated ahead, an expense may not
+
                                         if (isExpense && isFutureDate(formDate())) {
                                             displayDate = LocalDate.now()
                                                 .format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
@@ -381,7 +381,7 @@ fun AddTransactionScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Amount card
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -436,7 +436,7 @@ fun AddTransactionScreen(
                             colors = TextFieldDefaults.colors(
                                 focusedContainerColor = Color.Transparent,
                                 unfocusedContainerColor = Color.Transparent,
-                                errorContainerColor = Color.White,   // white only while there is an error
+                                errorContainerColor = Color.White,
                                 focusedIndicatorColor = Color.Transparent,
                                 unfocusedIndicatorColor = Color.Transparent,
                                 errorIndicatorColor = Color.Transparent,
@@ -577,7 +577,7 @@ fun AddTransactionScreen(
             OutlinedTextField(
                 value = description,
                 onValueChange = {
-                    // typing is blocked past 30; deleting is always allowed
+
                     if (it.length <= 30 || it.length < description.length) {
                         description = it
                         mainDescriptionError = false
@@ -748,7 +748,7 @@ fun AddTransactionScreen(
             if (isExpense) {
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // Real receipt scanning: fills in amount, description and date for review
+
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = Modifier.weight(1f)) {
                         ReceiptScanButton(
@@ -852,7 +852,7 @@ fun AddTransactionScreen(
                 MoneeGradientButton(
                     onClick = {
                         val value = amount.toDoubleOrNull()
-                        // Expense mode with scanned receipts: save the form (if it is filled in) and every receipt
+
                         if (isExpense && drafts.isNotEmpty()) {
                             val includeForm = amount.isNotBlank()
                             showDraftErrors = true
@@ -910,7 +910,7 @@ fun AddTransactionScreen(
                                         if (ok) saved++ else { failed += d; if (firstError == null) firstError = msg }
                                     }
 
-                                    drafts = failed          // keep only the ones that did not save
+                                    drafts = failed
                                     if (formSaved && includeForm) { amount = ""; description = "" }
                                     isSavingAll = false
 
@@ -1136,9 +1136,9 @@ fun AddTransactionScreen(
     }
 
     if (showDatePicker) {
-        // A small, fixed year range (and a start date inside it) keeps the calendar stable when
-        // switching between the keyboard (pen) mode and the calendar: the default 1900-2100
-        // range made it jump around for a few seconds.
+
+
+
         val thisYear = LocalDate.now().year
         val minYear = 2000
         val maxYear = if (isExpense) thisYear else thisYear + 10
@@ -1189,19 +1189,19 @@ fun AddTransactionScreen(
         ) {
             DatePicker(
                 state = pickerState,
-                showModeToggle = false,   // no pen icon: switching modes made the calendar shake
+                showModeToggle = false,
                 colors = DatePickerDefaults.colors(
-                    // Header / Top bar
+
                     titleContentColor = MoneeInk,
                     headlineContentColor = MoneeInk,
-                    // Calendar grid
+
                     selectedDayContainerColor = MoneeYellow,
                     selectedDayContentColor = Color.White,
                     todayDateBorderColor = MoneeYellow,
                     todayContentColor = MoneeYellow,
-                    // Month / Year selector
+
                     navigationContentColor = MoneeYellow,
-                    // Backgrounds
+
                     containerColor = Color.White,
                     disabledDayContentColor = Color.Gray
                 )
@@ -1289,7 +1289,7 @@ fun AddTransactionScreen(
     }
 }
 
-// A small (i) icon: press and hold it to see a short tip in a small bubble; let go and it disappears
+
 @Composable
 internal fun InfoTip(title: String, message: String, modifier: Modifier = Modifier) {
     var show by remember { mutableStateOf(false) }
@@ -1302,7 +1302,7 @@ internal fun InfoTip(title: String, message: String, modifier: Modifier = Modifi
                 layoutDirection: LayoutDirection,
                 popupContentSize: IntSize
             ): IntOffset {
-                // centred above the icon, kept inside the screen; below the icon if there is no room above
+
                 val maxX = (windowSize.width - popupContentSize.width - gapPx).coerceAtLeast(gapPx)
                 val x = (anchorBounds.center.x - popupContentSize.width / 2).coerceIn(gapPx, maxX)
                 val above = anchorBounds.top - popupContentSize.height - gapPx
@@ -1318,7 +1318,7 @@ internal fun InfoTip(title: String, message: String, modifier: Modifier = Modifi
                 detectTapGestures(
                     onPress = {
                         show = true
-                        tryAwaitRelease()   // true when the finger lifts, false when the touch is cancelled
+                        tryAwaitRelease()
                         show = false
                     }
                 )
@@ -1476,7 +1476,7 @@ private fun ReceiptDraftCard(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var amountTooLong by remember { mutableStateOf(false) }
-    var descriptionError by remember { mutableStateOf(false) }  // ✅ Moved HERE
+    var descriptionError by remember { mutableStateOf(false) }
 
     val categoryName = categories.find { it.categoryId == draft.categoryId }?.name
     val parsedDate = runCatching { LocalDate.parse(draft.date) }.getOrNull()
@@ -1515,7 +1515,7 @@ private fun ReceiptDraftCard(
             }
             Spacer(modifier = Modifier.height(8.dp))
 
-            // ✅ Description field — now with proper state
+
             OutlinedTextField(
                 value = draft.description,
                 onValueChange = {
@@ -1589,14 +1589,22 @@ private fun ReceiptDraftCard(
                         1.dp,
                         if (categoryMissing) MaterialTheme.colorScheme.error else MoneeBorder
                     ),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MoneeInk)
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color.White,
+                        contentColor = Color(0xFF2D2D2D),
+                        disabledContainerColor = Color.White
+                    )
                 ) {
                     Text(categoryName?.let { "Category: $it" } ?: "Pick a category")
                 }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    containerColor = Color.White
+                ) {
                     categories.forEach { cat ->
                         DropdownMenuItem(
-                            text = { Text("${cat.icon ?: "•"}  ${cat.name}") },
+                            text = { Text("${cat.icon ?: "•"}  ${cat.name}", color = Color(0xFF2D2D2D)) },
                             onClick = {
                                 menuOpen = false
                                 onChange(draft.copy(categoryId = cat.categoryId))

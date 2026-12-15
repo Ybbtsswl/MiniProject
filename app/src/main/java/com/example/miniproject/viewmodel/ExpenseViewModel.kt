@@ -19,7 +19,7 @@ data class ExpenseUiState(
     val error: String? = null,
     val totalExpense: Double = 0.0,
     val selectedExpense: Expense? = null,
-    val previousMonthTotal: Double? = null   // last month's total (null until loaded)
+    val previousMonthTotal: Double? = null
 )
 
 class ExpenseViewModel : ViewModel() {
@@ -31,7 +31,6 @@ class ExpenseViewModel : ViewModel() {
     private var currentUserId: String? = null
     private var currentMonth: String? = null
 
-    // ✅ Categories State
     private val _categories = MutableStateFlow<List<Category>>(emptyList())
     val categories: StateFlow<List<Category>> = _categories
 
@@ -39,13 +38,10 @@ class ExpenseViewModel : ViewModel() {
     val isLoadingCategories: StateFlow<Boolean> = _isLoadingCategories.asStateFlow()
 
     init {
-        // when changes made offline have been sent to the server, show the fresh data
         viewModelScope.launch {
             OfflineSync.synced.collect { refresh() }
         }
     }
-
-    // ---------- offline helpers ----------
 
     private companion object {
         const val MSG_NO_MONTH =
@@ -56,10 +52,8 @@ class ExpenseViewModel : ViewModel() {
                     "Connect to the internet to see them."
     }
 
-    /** True when the phone has no connection at all (we don't even try the server). */
     private fun offlineNow(): Boolean = OfflineSync.ready && !OfflineSync.isOnlineNow()
 
-    /** True when a failed request failed because of the network. */
     private fun networkFailure(t: Throwable?): Boolean = OfflineSync.ready && OfflineSync.isNetworkError(t)
 
     private suspend fun localMonth(userId: String, month: String): Result<List<Expense>> {
@@ -148,7 +142,6 @@ class ExpenseViewModel : ViewModel() {
         _uiState.value = _uiState.value.copy(totalExpense = total)
     }
 
-    // ✅ Load ALL expenses (every month) - used by the "All Expenses" screen
     fun loadExpenses(userId: String) {
         currentUserId = userId
         currentMonth = null
@@ -176,7 +169,6 @@ class ExpenseViewModel : ViewModel() {
         }
     }
 
-    // ✅ Load expenses BY MONTH
     fun loadExpensesByMonth(userId: String, month: String) {
         currentUserId = userId
         currentMonth = month
@@ -227,7 +219,6 @@ class ExpenseViewModel : ViewModel() {
         }
     }
 
-    // ✅ FILTER expenses
     fun filterExpenses(
         userId: String,
         startDate: String? = null,
@@ -260,7 +251,6 @@ class ExpenseViewModel : ViewModel() {
         }
     }
 
-    // ✅ ADD expense (works without internet: it is kept on the phone and sent later)
     fun addExpense(expense: Expense, onComplete: (Boolean, String) -> Unit) {
         viewModelScope.launch {
             if (offlineNow()) {
@@ -287,10 +277,8 @@ class ExpenseViewModel : ViewModel() {
         refresh()
     }
 
-    // ✅ UPDATE expense
     fun updateExpense(expense: Expense, onComplete: (Boolean, String) -> Unit) {
         viewModelScope.launch {
-            // an expense that only exists on the phone can't be updated on the server yet
             if (offlineNow() || expense.expenseId.startsWith(OfflineSync.LOCAL_PREFIX)) {
                 saveUpdateOffline(expense, onComplete)
                 return@launch
@@ -323,7 +311,6 @@ class ExpenseViewModel : ViewModel() {
             val wasFromSplit = expense?.isFromSplit == true && !expense.splitBillId.isNullOrEmpty()
             val splitBillId = expense?.splitBillId
 
-            // no internet (or only on the phone): remember the delete and send it later
             if (expense != null && (offlineNow() || expenseId.startsWith(OfflineSync.LOCAL_PREFIX))) {
                 deleteOffline(expense, wasFromSplit, splitBillId, onComplete)
                 return@launch
@@ -369,7 +356,6 @@ class ExpenseViewModel : ViewModel() {
         refresh()
     }
 
-    // ✅ Refresh
     fun refresh() {
         currentUserId?.let { id ->
             if (currentMonth != null) {
@@ -380,7 +366,6 @@ class ExpenseViewModel : ViewModel() {
         }
     }
 
-    // ✅ Load Categories — kept on the phone so they are there without internet
     fun loadCategories(userId: String?) {
         viewModelScope.launch {
             _isLoadingCategories.value = true

@@ -28,7 +28,6 @@ import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.abs
 
-/** What the AI returned, plus whether its numbers add up (items, tax and total agree). */
 data class AiReceiptResult(val data: ReceiptData, val consistent: Boolean)
 
 @Serializable
@@ -55,10 +54,6 @@ private data class AiReceipt(
     val notes: List<String> = emptyList()
 )
 
-/**
- * Sends the OCR TEXT to the Supabase Edge Function "parse-receipt", which asks
- * an AI model (Google Gemini) to structure it. Returns null on error → falls back to rule parser.
- */
 object ReceiptAiParser {
     private const val TAG = "ReceiptAI"
 
@@ -86,7 +81,6 @@ object ReceiptAiParser {
         }
     }
 
-    // Phone numbers, card numbers, barcodes and emails are not needed
     private val EMAIL = Regex("""[\w.+-]+@[\w-]+\.[\w.]+""")
     private val LONG_DIGITS = Regex("""\d{9,}""")
 
@@ -96,7 +90,6 @@ object ReceiptAiParser {
     suspend fun parse(rows: List<String>, today: LocalDate = LocalDate.now()): AiReceiptResult? {
         if (rows.isEmpty()) return null
         return try {
-            // The signed-in user's token: required when "Verify JWT" is on
             val token = MySupabaseClient.instance.auth.currentAccessTokenOrNull()
             if (token == null) {
                 Log.w(TAG, "no auth token - the function will reject this if Verify JWT is on")
@@ -118,7 +111,6 @@ object ReceiptAiParser {
             }
 
             val responseText = response.bodyAsText()
-            // Prints the method that was really sent, and the status that came back
             Log.d(TAG, "${response.call.request.method.value} parse-receipt -> ${response.status}")
 
             if (!response.status.isSuccess()) {

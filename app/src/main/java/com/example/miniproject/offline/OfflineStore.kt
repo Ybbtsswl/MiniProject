@@ -27,19 +27,18 @@ internal val offlineJson = Json {
     isLenient = true
 }
 
-/** A change made without internet that still has to be sent to the server. */
 @Serializable
 data class PendingOp(
     val opId: String = UUID.randomUUID().toString(),
-    val type: String,                    // ADD, UPDATE or DELETE
-    val expense: Expense? = null,        // ADD / UPDATE: what to send
-    val income: Income? = null,          // ADD / UPDATE: what to send
+    val type: String,
+    val expense: Expense? = null,
+    val income: Income? = null,
     val incomeCategory: IncomeCategory? = null,
     val recurringIncome: RecurringIncome? = null,
-    val localId: String? = null,         // ADD: the temporary id shown in the app
-    val expenseId: String? = null,       // DELETE: which expense
-    val incomeId: String? = null,         // DELETE: which income
-    val splitBillId: String? = null,     // DELETE of an expense that came from a split bill
+    val localId: String? = null,
+    val expenseId: String? = null,
+    val incomeId: String? = null,
+    val splitBillId: String? = null,
     val ownerUserId: String? = null,
     val attempts: Int = 0
 )
@@ -72,7 +71,7 @@ data class CachedSavingGroup(
 @Serializable
 data class SplitBillPendingOp(
     val opId: String = UUID.randomUUID().toString(),
-    val type: String, // CREATE_BILL, UPDATE_BILL, DELETE_BILL, SETTLE_MEMBER, SETTLE_BILL, CREATE_GROUP, UPDATE_GROUP, DELETE_GROUP
+    val type: String,
     val billId: String? = null,
     val localBillId: String? = null,
     val memberId: String? = null,
@@ -87,16 +86,15 @@ data class SplitBillPendingOp(
     val attempts: Int = 0
 )
 
-/** Everything kept on the phone for one user. */
 @Serializable
 data class OfflineData(
     val profile: Profile? = null,
-    val expenses: List<Expense> = emptyList(),          // a copy of what the server had (server truth)
-    val incomes: List<Income> = emptyList(),            // a copy of what the server had (server truth)
+    val expenses: List<Expense> = emptyList(),
+    val incomes: List<Income> = emptyList(),
     val incomeCategories: List<IncomeCategory> = emptyList(),
     val recurringIncomes: List<RecurringIncome> = emptyList(),
-    val cachedMonths: Set<String> = emptySet(),         // months (yyyy-MM) that are complete in the copy
-    val cachedAll: Boolean = false,                     // true once every expense has been downloaded
+    val cachedMonths: Set<String> = emptySet(),
+    val cachedAll: Boolean = false,
     val cachedIncomeAll: Boolean = false,
     val categories: List<Category> = emptyList(),
     val budgets: List<Budget> = emptyList(),
@@ -108,8 +106,8 @@ data class OfflineData(
     val financialReports: List<FinancialReport> = emptyList(),
     val cachedFinancialReports: Boolean = false,
     val pendingFinancialReports: List<FinancialReport> = emptyList(),
-    val pending: List<PendingOp> = emptyList(),          // changes waiting to be sent
-    val splitBills: List<SplitBill> = emptyList(),      // server copy of split bills
+    val pending: List<PendingOp> = emptyList(),
+    val splitBills: List<SplitBill> = emptyList(),
     val cachedSplitBillsAll: Boolean = false,
     val billBundles: Map<String, CachedBillBundle> = emptyMap(),
     val groupBundles: Map<String, CachedGroupBundle> = emptyMap(),
@@ -117,7 +115,6 @@ data class OfflineData(
     val pendingSplitOps: List<SplitBillPendingOp> = emptyList()
 )
 
-/** The server copy with the waiting expense changes applied on top (what the user should see). */
 internal fun applyPending(list: List<Expense>, pending: List<PendingOp>): List<Expense> {
     var out = list
     for (op in pending) {
@@ -150,7 +147,6 @@ internal fun applyPendingIncome(list: List<Income>, pending: List<PendingOp>): L
     return out
 }
 
-/** Applies pending split-bill mutations onto cached bills so the UI reflects offline actions immediately. */
 internal fun applyPendingSplitBills(
     bills: List<SplitBill>,
     bundles: Map<String, CachedBillBundle>,
@@ -237,14 +233,13 @@ internal fun applyPendingGroups(
                 out[g.groupId] = CachedGroupBundle(group = g, members = op.groupMembers)
             }
             OfflineSync.OP_DELETE_GROUP -> {
-                op.billId?.let { out.remove(it) } // billId field stores groupId for DELETE_GROUP
+                op.billId?.let { out.remove(it) }
             }
         }
     }
     return out
 }
 
-/** A small JSON file in the app's private folder, one per user. */
 class OfflineStore(private val dir: File, userId: String) {
     private val safe = userId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.ifEmpty { "user" }
     private val file = File(dir, "offline_$safe.json")

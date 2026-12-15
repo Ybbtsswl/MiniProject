@@ -37,7 +37,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Locale
 
-// View-only list of every expense and income record
+
 @Composable
 fun AllTransactionsScreen(
     userId: String?,
@@ -55,8 +55,8 @@ fun AllTransactionsScreen(
     var selectedTransaction by remember { mutableStateOf<TransactionRow?>(null) }
 
     var query by rememberSaveable { mutableStateOf("") }
-    var fromDate by rememberSaveable { mutableStateOf<String?>(null) }   // yyyy-MM-dd
-    var toDate by rememberSaveable { mutableStateOf<String?>(null) }     // yyyy-MM-dd
+    var fromDate by rememberSaveable { mutableStateOf<String?>(null) }   
+    var toDate by rememberSaveable { mutableStateOf<String?>(null) }     
 
     LaunchedEffect(userId) {
         if (userId == null) {
@@ -67,8 +67,8 @@ fun AllTransactionsScreen(
         error = null
         val e = expenseRepository.getExpenses(userId)
         val i = incomeRepository.getIncomeOfflineAware(userId)
-        // Use the same category source as IncomeScreen so existing income records
-        // resolve their saved income_category_id to the correct category name.
+        
+        
         val incomeCategories = incomeRepository.getIncomeCategories()
         e.onSuccess { expenses = it }
         i.onSuccess { incomes = it }
@@ -86,7 +86,7 @@ fun AllTransactionsScreen(
     val results = remember(all, query, fromDate, toDate) {
         val q = query.trim()
         all.filter { t ->
-            val day = t.date.take(10)   // yyyy-MM-dd sorts correctly as text
+            val day = t.date.take(10)   
             val inPeriod = (fromDate == null || day >= fromDate!!) &&
                     (toDate == null || day <= toDate!!)
             val matchesText = q.isEmpty() ||
@@ -155,7 +155,7 @@ fun AllTransactionsScreen(
                 to = toDate,
                 onFromChange = { picked ->
                     fromDate = picked
-                    // keep the period valid: To can't be before From
+                    
                     if (toDate != null && picked > toDate!!) toDate = picked
                 },
                 onToChange = { picked ->
@@ -338,7 +338,7 @@ private fun formatDetailDate(raw: String): String =
         )
     }.getOrDefault(raw.take(10))
 
-// ===== Period filter: two dates, records between them (inclusive) =====
+
 @Composable
 private fun TxPeriodFilter(
     from: String?,
@@ -347,7 +347,7 @@ private fun TxPeriodFilter(
     onToChange: (String) -> Unit,
     onClear: () -> Unit
 ) {
-    var picking by remember { mutableStateOf(0) }   // 0 = none, 1 = From, 2 = To
+    var picking by remember { mutableStateOf(0) }   
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(

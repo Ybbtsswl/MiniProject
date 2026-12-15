@@ -83,8 +83,8 @@ private val DefaultIncomeCategoryNames = mapOf(
     "INCCAT999" to "Others",
 )
 
-// Runs a load again (up to 2 more times) when it fails. Right after the phone wakes up the
-// network is often not back yet, so the first request can fail even though nothing is wrong.
+
+
 private suspend fun <T> loadWithRetry(load: suspend () -> Result<T>): Result<T> {
     var result = load()
     var attempt = 0
@@ -119,8 +119,8 @@ fun DashboardScreen(
     var expenses by remember { mutableStateOf<List<Expense>>(emptyList()) }
     var incomes by remember { mutableStateOf<List<Income>>(emptyList()) }
     var incomeCategoryNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    // "Today" is read again every time the app comes back, so the charts, the balance and the
-    // "This Month" label follow the date even when the app stayed open overnight
+
+
     var today by remember { mutableStateOf(LocalDate.now()) }
     val repository = remember { ExpenseRepository() }
     val incomeRepository = remember { IncomeRepository() }
@@ -128,14 +128,14 @@ fun DashboardScreen(
     var userName by remember { mutableStateOf<String?>(null) }
     var selectedTransaction by remember { mutableStateOf<TransactionRow?>(null) }
 
-    // Always use the authenticated user's full_name from the profiles table.
+
     LaunchedEffect(userId) {
         userName = userId?.let { ProfileRepository().getByIdOfflineAware(it).getOrNull()?.fullName }
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
     }
 
-    // Reload every time the screen is shown again (also after the phone screen was off)
+
     LaunchedEffect(userId, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             today = LocalDate.now()
@@ -147,7 +147,7 @@ fun DashboardScreen(
                     val expensesJob = async { loadWithRetry { repository.getExpenses(userId) } }
                     val incomesJob = async { loadWithRetry { incomeRepository.getIncomeOfflineAware(userId) } }
                     val incomeCategoriesJob = async { loadWithRetry { incomeRepository.getIncomeCategories() } }
-                    // If a load still fails, keep what is on screen instead of blanking it
+
                     expensesJob.await().getOrNull()?.let { expenses = it }
                     incomesJob.await().getOrNull()?.let { incomes = it }
                     incomeCategoriesJob.await().getOrNull()?.let { categories ->
@@ -161,7 +161,7 @@ fun DashboardScreen(
     Box(modifier = Modifier.fillMaxSize().moneeBackground()) {
         Scaffold(
             containerColor = Color.Transparent,
-            // Status bar + camera cut-out: the Scaffold pads for both ...
+
             contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
             bottomBar = {
                 DashboardBottomBar(
@@ -181,8 +181,8 @@ fun DashboardScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    // ... and tells the tabs inside it (Split Bill / Profile have their own
-                    // TopAppBar) that those insets are already handled, so nothing is added twice
+
+
                     .consumeWindowInsets(innerPadding)
             ) {
                 when (selectedTab) {
@@ -240,20 +240,20 @@ private fun DashboardContent(
     onSeeAllTransactions: () -> Unit,
     onTransactionClick: (TransactionRow) -> Unit
 ) {
-    // Total balance is OVERALL: every income minus every expense up to today (not just this month)
+
     val todayKey = today.toString()
     val monthStartKey = today.withDayOfMonth(1).toString()
     val balance = incomes.filter { it.incomeDate.take(10) <= todayKey }.sumOf { it.amount } -
             expenses.filter { it.date.take(10) <= todayKey }.sumOf { it.amount }
 
-    // Change vs last month = overall balance now compared with the overall balance
-    // at the end of last month (everything before the 1st of this month)
+
+
     val prevBalance = incomes.filter { it.incomeDate.take(10) < monthStartKey }.sumOf { it.amount } -
             expenses.filter { it.date.take(10) < monthStartKey }.sumOf { it.amount }
     val balanceChange: Double? =
         if (prevBalance != 0.0) (balance - prevBalance) / abs(prevBalance) * 100 else null
 
-    // All expense + income records merged into one list, newest first
+
     val transactions = remember(expenses, incomes, incomeCategoryNames) {
         buildTransactions(expenses, incomes, incomeCategoryNames)
     }
@@ -337,7 +337,7 @@ private fun BalanceCard(balance: Double, change: Double?) {
             .fillMaxWidth()
             .then(
                 if (MoneeThemeState.isDark) {
-                    // dark mode: calm charcoal card with a thin border instead of the yellow gradient
+
                     Modifier
                         .clip(RoundedCornerShape(22.dp))
                         .background(Brush.linearGradient(listOf(Color(0xFF2B2A25), Color(0xFF1F1E1A))))
@@ -364,7 +364,7 @@ private fun BalanceCard(balance: Double, change: Double?) {
             modifier = Modifier
                 .clip(RoundedCornerShape(20.dp))
                 .background(
-                    if (MoneeThemeState.isDark) Color.White.copy(alpha = 0.08f)   // light text stays readable
+                    if (MoneeThemeState.isDark) Color.White.copy(alpha = 0.08f)
                     else Color.White.copy(alpha = 0.75f)
                 )
                 .padding(horizontal = 11.dp, vertical = 7.dp)
@@ -394,9 +394,9 @@ private fun BalanceCard(balance: Double, change: Double?) {
 private fun MonthlyOverview(allExpenses: List<Expense>, allIncomes: List<Income>, today: LocalDate) {
     val shape = RoundedCornerShape(22.dp)
 
-    // The month shown here can be changed by tapping the month label
+
     val currentMonth = YearMonth.from(today)
-    var selectedKey by rememberSaveable { mutableStateOf(currentMonth.toString()) }   // "yyyy-MM"
+    var selectedKey by rememberSaveable { mutableStateOf(currentMonth.toString()) }
     var showPicker by remember { mutableStateOf(false) }
     val month = YearMonth.parse(selectedKey)
     val monthLabel = month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH))
@@ -447,7 +447,7 @@ private fun MonthlyOverview(allExpenses: List<Expense>, allIncomes: List<Income>
     }
 }
 
-// Pick any month up to the current one: year arrows + a 12-month grid
+
 @Composable
 private fun MonthPickerDialog(
     selected: YearMonth,
@@ -576,11 +576,11 @@ private fun SpendingChart(
     month: YearMonth,
     today: LocalDate
 ) {
-    // One bar per day of the chosen month (1 .. 28/29/30/31). Each bar is stacked:
-    // expenses (yellow) at the bottom, income (orange) on top.
+
+
     val daysInMonth = month.lengthOfMonth()
     val days = remember(month) { (1..daysInMonth).map { month.atDay(it) } }
-    // day of the month that is "today", or null when another month is shown
+
     val todayDay: Int? = if (YearMonth.from(today) == month) today.dayOfMonth else null
 
     val expenseTotals = days.map { d ->
@@ -618,12 +618,12 @@ private fun SpendingChart(
             val isToday = day == today
             val expH = if (maxTotal > 0.0 && exp > 0.0) maxOf(3f, (exp / maxTotal).toFloat() * maxBar) else 0f
             val incH = if (maxTotal > 0.0 && inc > 0.0) maxOf(3f, (inc / maxTotal).toFloat() * maxBar) else 0f
-            // Print 1, every 5th day and the LAST day of the month. A number too close to the
-            // last day (e.g. 30 next to 31) is skipped so the two never overlap.
+
+
             val standardLabel = dayNumber == 1 || dayNumber == daysInMonth ||
                     (dayNumber % 5 == 0 && daysInMonth - dayNumber >= 3)
-            // Today's number is always printed (bold and larger); a neighbouring number is
-            // dropped on the rare days it would touch it.
+
+
             val showLabel = isToday || (standardLabel && (todayDay == null || abs(dayNumber - todayDay) > 1))
 
             Column(
@@ -676,9 +676,9 @@ private fun formatCurrency(amount: Double): String {
     return "RM ${f.format(amount)}"
 }
 
-// ==========================================
-// QUICK ACTIONS (smaller buttons + working scroll bar)
-// ==========================================
+
+
+
 @Composable
 private fun QuickActionGrid(
     onIncome: () -> Unit,
@@ -706,16 +706,16 @@ private fun QuickActionGrid(
 }
 
 private data class ScrollMetrics(
-    val progress: Float,       // 0..1 position of the thumb
-    val thumbFraction: Float,  // thumb width as a fraction of the track
-    val maxScroll: Float       // total scrollable distance in px
+    val progress: Float,
+    val thumbFraction: Float,
+    val maxScroll: Float
 )
 
 @Composable
 private fun QuickActionScrollBar(state: LazyListState) {
     val scope = rememberCoroutineScope()
 
-    // Derived from the real scroll position, so the thumb follows the list
+
     val metrics by remember(state) {
         derivedStateOf {
             val info = state.layoutInfo
@@ -748,7 +748,7 @@ private fun QuickActionScrollBar(state: LazyListState) {
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
             .height(20.dp)
-            // dragging the thumb scrolls the list
+
             .pointerInput(Unit) {
                 detectHorizontalDragGestures { change, dragAmount ->
                     val m = currentMetrics ?: return@detectHorizontalDragGestures
@@ -822,9 +822,9 @@ private fun QuickAction(
     }
 }
 
-// ==========================================
-// TRANSACTION LIST (expenses + income)
-// ==========================================
+
+
+
 internal data class TransactionRow(
     val title: String,
     val subtitle: String,
@@ -832,12 +832,12 @@ internal data class TransactionRow(
     val amount: Double,
     val isIncome: Boolean,
     val isSplit: Boolean,
-    val description: String = "",   // what the user typed (may be empty)
-    val category: String = "",      // expenses only
-    val createdAt: String? = null   // when the record was created (orders records of the same date)
+    val description: String = "",
+    val category: String = "",
+    val createdAt: String? = null
 )
 
-// Expenses + income merged into one list, newest first (shared with AllTransactionsScreen)
+
 internal fun buildTransactions(
     expenses: List<Expense>,
     incomes: List<Income>,
@@ -874,14 +874,14 @@ internal fun buildTransactions(
             createdAt = it.createdAt
         )
     }
-    // Newest date first; on the same date, the most recently created record first
+
     return (fromExpenses + fromIncomes).sortedWith(
         compareByDescending<TransactionRow> { it.date.take(10) }
             .thenByDescending { createdAtMillis(it.createdAt) }
     )
 }
 
-// created_at arrives as an ISO timestamp; records without one sort last within their date
+
 private fun createdAtMillis(raw: String?): Long =
     raw?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: 0L
 
@@ -916,7 +916,7 @@ private fun TransactionList(
         }
         Spacer(modifier = Modifier.height(4.dp))
 
-        // Dashboard shows only the latest few; the full list is on the See All screen
+
         val latest = transactions.take(5)
         if (latest.isEmpty()) {
             Text(
@@ -998,7 +998,7 @@ internal fun TransactionItem(t: TransactionRow, onClick: (() -> Unit)? = null) {
     }
 }
 
-// Read-only details of one transaction (tap a row on the dashboard)
+
 @Composable
 private fun TransactionDetailDialog(t: TransactionRow, onDismiss: () -> Unit) {
     val amountColor = if (t.isIncome) IncomeGreen else MoneeRed
@@ -1092,7 +1092,7 @@ fun DashboardBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()          // keep the bar clear of the gesture / nav bar
+                .navigationBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically

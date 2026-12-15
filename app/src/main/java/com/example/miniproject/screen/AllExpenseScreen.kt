@@ -49,16 +49,16 @@ fun AllExpensesScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
-    var fromDate by rememberSaveable { mutableStateOf<String?>(null) }   // yyyy-MM-dd
-    var toDate by rememberSaveable { mutableStateOf<String?>(null) }     // yyyy-MM-dd
+    var fromDate by rememberSaveable { mutableStateOf<String?>(null) }   
+    var toDate by rememberSaveable { mutableStateOf<String?>(null) }     
     var selectedExpense by remember { mutableStateOf<Expense?>(null) }
     var editingExpense by remember { mutableStateOf<Expense?>(null) }
     val context = LocalContext.current
 
     LaunchedEffect(userId) {
         userId?.let {
-            viewModel.loadCategories(it)   // needed by the edit dialog
-            viewModel.loadExpenses(it)     // loads every month
+            viewModel.loadCategories(it)   
+            viewModel.loadExpenses(it)     
         }
     }
 
@@ -66,7 +66,7 @@ fun AllExpensesScreen(
     val results = remember(expenses, query, fromDate, toDate) {
         val q = query.trim()
         val matches = expenses.filter { e ->
-            val day = e.date.take(10)   // yyyy-MM-dd sorts correctly as text
+            val day = e.date.take(10)   
             val inPeriod = (fromDate == null || day >= fromDate!!) &&
                     (toDate == null || day <= toDate!!)
             val matchesText = q.isEmpty() ||
@@ -76,7 +76,7 @@ fun AllExpensesScreen(
                     String.format(Locale.US, "%.2f", e.amount).contains(q)
             inPeriod && matchesText
         }
-        // Newest expense date first; on the same date, the most recently created one first
+        
         matches.sortedWith(
             compareByDescending<Expense> { it.date.take(10) }
                 .thenByDescending { createdAtMillis(it.createdAt) }
@@ -140,7 +140,7 @@ fun AllExpensesScreen(
                 to = toDate,
                 onFromChange = { picked ->
                     fromDate = picked
-                    // keep the period valid: To can't be before From
+                    
                     if (toDate != null && picked > toDate!!) toDate = picked
                 },
                 onToChange = { picked ->
@@ -242,7 +242,7 @@ fun AllExpensesScreen(
                 viewModel.deleteExpense(expense.expenseId) { success, _, _ ->
                     if (success) {
                         Toast.makeText(context, "Expense deleted", Toast.LENGTH_SHORT).show()
-                        userId?.let { viewModel.loadExpenses(it) }   // keep showing every month
+                        userId?.let { viewModel.loadExpenses(it) }   
                     }
                 }
             }
@@ -267,11 +267,11 @@ fun AllExpensesScreen(
     }
 }
 
-// created_at arrives as an ISO timestamp; records without one sort last
+
 private fun createdAtMillis(raw: String?): Long =
     raw?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: 0L
 
-// ===== Period filter: two dates, records between them (inclusive) =====
+
 @Composable
 private fun PeriodFilter(
     from: String?,
@@ -280,7 +280,7 @@ private fun PeriodFilter(
     onToChange: (String) -> Unit,
     onClear: () -> Unit
 ) {
-    var picking by remember { mutableStateOf(0) }   // 0 = none, 1 = From, 2 = To
+    var picking by remember { mutableStateOf(0) }   
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -355,13 +355,13 @@ private fun PeriodDatePicker(
     onPick: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    // Expenses can't be in the future, so neither can the period
+    
     val today = LocalDate.now()
     val startDate = initial?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         ?.takeIf { !it.isAfter(today) && it.year >= 2000 } ?: today
     val state = rememberDatePickerState(
         initialSelectedDateMillis = startDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-        // small fixed year range keeps the calendar stable after using the pen (keyboard) mode
+        
         yearRange = 2000..today.year,
         selectableDates = object : SelectableDates {
             override fun isSelectableDate(utcTimeMillis: Long): Boolean {
@@ -390,19 +390,19 @@ private fun PeriodDatePicker(
     ) {
         DatePicker(
             state = state,
-            showModeToggle = false,   // no pen icon: switching modes made the calendar shake
+            showModeToggle = false,   
             colors = DatePickerDefaults.colors(
-                // Header / Top bar
+                
                 titleContentColor = MoneeInk,
                 headlineContentColor = MoneeInk,
-                // Calendar grid
+                
                 selectedDayContainerColor = MoneeYellow,
                 selectedDayContentColor = Color.White,
                 todayDateBorderColor = MoneeYellow,
                 todayContentColor = MoneeYellow,
-                // Month / Year selector
+                
                 navigationContentColor = MoneeYellow,
-                // Backgrounds
+                
                 containerColor = Color.White,
                 disabledDayContentColor = Color.Gray
             )

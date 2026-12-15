@@ -55,7 +55,7 @@ import java.time.format.DateTimeFormatter
 import java.util.*
 
 internal fun formatBillAmount(amount: Double): String {
-    // Always "RM": the device's currency formatting can print a generic sign instead
+    
     val f = NumberFormat.getNumberInstance(Locale.US).apply {
         minimumFractionDigits = 2
         maximumFractionDigits = 2
@@ -106,7 +106,7 @@ fun SplitBillScreen(
         Scaffold(
             containerColor = Color.Transparent,
             topBar = {
-                // Same header as All Expenses: back arrow on the left, centred title
+                
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -162,7 +162,7 @@ fun SplitBillScreen(
                     .padding(horizontal = 20.dp)
                     .verticalScroll(rememberScrollState())
             ) {
-                // Shows the offline notice (and hides itself when the phone is back online)
+                
                 OfflineStatus(Modifier)
 
                 if (uiState.isLoading) {
@@ -457,7 +457,7 @@ fun MonthPickerDialog(
             "July", "August", "September", "October", "November", "December"
         )
     }
-    // Only past and current months: future years and months can't be selected
+    
     val now = remember { YearMonth.now() }
     val years = remember { (2024..now.year).toList() }
     fun isFutureMonth(year: Int, month: Int) =
@@ -501,7 +501,7 @@ fun MonthPickerDialog(
                             selected = year == selectedYear,
                             onClick = {
                                 selectedYear = year
-                                // keep the month valid when moving to the current year
+                                
                                 if (isFutureMonth(year, selectedMonth)) selectedMonth = now.monthValue
                             },
                             shape = RoundedCornerShape(12.dp)
@@ -613,7 +613,7 @@ fun FilterTabsRow(
     }
 }
 
-// onDelete = null hides the delete button (used by the read-only "all bills" list)
+
 @Composable
 fun SplitBillItemRow(bill: SplitBill, onClick: () -> Unit, onDelete: (() -> Unit)? = null) {
     Card(

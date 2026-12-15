@@ -48,7 +48,6 @@ class SplitBillViewModel(
     private val _uiState = MutableStateFlow(SplitBillUiState())
     val uiState: StateFlow<SplitBillUiState> = _uiState.asStateFlow()
 
-    // Remembered so the lists can refresh by themselves after offline changes are synced
     private var lastUserId: String? = null
     private var lastMonth: LocalDate = LocalDate.now()
 
@@ -60,8 +59,6 @@ class SplitBillViewModel(
         }
     }
 
-    // Newest bill date first; on the same date the most recently created first.
-    // A bill still waiting to sync (made offline) has no created_at yet, so it counts as newest.
     private fun newestFirst(list: List<SplitBill>): List<SplitBill> = list.sortedWith(
         compareByDescending<SplitBill> { it.billDate.take(10) }
             .thenByDescending { b ->
@@ -129,7 +126,6 @@ class SplitBillViewModel(
         )
     }
 
-    // Name of a registered user (used to show a shared group's owner). Null when offline or not found.
     private val nameCache = mutableMapOf<String, String>()
 
     suspend fun userDisplayName(userId: String): String? {
@@ -308,8 +304,6 @@ class SplitBillViewModel(
                         bills = allBills,
                         isLoading = false
                     )
-                    // Save every bill's details too (all months), so any bill opens offline.
-                    // Runs in the background; the list is already on screen.
                     if (OfflineSync.ready) {
                         viewModelScope.launch {
                             allBills.forEach { bill ->
@@ -340,7 +334,6 @@ class SplitBillViewModel(
         }
     }
 
-    // FIX: the return type was cut off ("Result>") and would not compile
     suspend fun calculateSettlements(billId: String): Result<Map<String, Double>> {
         return try {
             val items = repo.getItems(billId).getOrThrow()
@@ -364,9 +357,6 @@ class SplitBillViewModel(
         }
     }
 
-    // ==========================================
-    // GROUPS
-    // ==========================================
     fun loadGroups(userId: String) {
         viewModelScope.launch {
             if (OfflineSync.ready) OfflineSync.rememberUser(userId)
@@ -392,7 +382,6 @@ class SplitBillViewModel(
                             val m = repo.getGroupMembers(g.groupId).getOrNull().orEmpty()
                             g to m
                         }
-                        // replaceAll: drops groups deleted elsewhere and temporary offline copies
                         OfflineSync.cacheGroups(userId, pairs, replaceAll = true)
                     }
                     _uiState.value = _uiState.value.copy(
@@ -425,7 +414,6 @@ class SplitBillViewModel(
     ) {
         viewModelScope.launch {
             if (!OfflineSync.isOnlineNow()) {
-                // the waiting change is merged into what is shown, so nothing else is cached here
                 if (OfflineSync.ready) OfflineSync.queueCreateGroup(group.userId, group, members)
                 _uiState.value = _uiState.value.copy(
                     groups = _uiState.value.groups + group,
@@ -501,7 +489,6 @@ class SplitBillViewModel(
             repo.deleteGroup(groupId)
                 .onSuccess {
                     OfflineSync.markReachable(true)
-                    // otherwise the deleted group would come back from the saved copy while offline
                     userId?.let { if (OfflineSync.ready) OfflineSync.removeCachedGroup(it, groupId) }
                     _uiState.value = _uiState.value.copy(
                         groups = _uiState.value.groups.filter { it.groupId != groupId }
@@ -801,7 +788,6 @@ class SplitBillViewModel(
         }
     }
 
-    // After a settle: reload the list so the new status shows as soon as the user is back on it
     private fun finishSettle(onDone: () -> Unit) {
         lastUserId?.let { loadBills(it, lastMonth) }
         onDone()

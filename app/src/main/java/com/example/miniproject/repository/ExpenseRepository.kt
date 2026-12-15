@@ -21,7 +21,6 @@ class ExpenseRepository {
     private val expenseTable = "expenses"
     private val categoryTable = "categories"
 
-    /** Reads the phone cache when offline and refreshes it when Supabase is reachable. */
     suspend fun getExpensesOfflineAware(userId: String): Result<List<Expense>> {
         if (OfflineSync.ready && !OfflineSync.isOnlineNow()) {
             return OfflineSync.readAll(userId)?.let { Result.success(OfflineSync.withPending(userId, it, null)) }
@@ -46,7 +45,6 @@ class ExpenseRepository {
         }
     }
 
-    /** Saves locally when there is no connection, then lets OfflineSync upload it later. */
     suspend fun addExpenseOfflineAware(expense: Expense): Result<Expense> {
         if (OfflineSync.ready && !OfflineSync.isOnlineNow()) {
             val local = expense.copy(expenseId = OfflineSync.LOCAL_PREFIX + java.util.UUID.randomUUID())
@@ -65,15 +63,12 @@ class ExpenseRepository {
         } else result
     }
 
-    // ─── CATEGORIES ─────────────────────────────────────────────
-
     suspend fun getCategories(userId: String? = null): Result<List<Category>> =
         withContext(Dispatchers.IO) {
             try {
                 val result = supabase.from(categoryTable)
                     .select()
                     .decodeList<Category>()
-                // Keep shared rows (null owner) and the signed-in user's custom rows.
                 val visible = result.filter { it.userId == null || it.userId == userId }
                 Result.success(visible)
             } catch (e: Exception) {
@@ -81,12 +76,9 @@ class ExpenseRepository {
             }
         }
 
-    /** Adds a reusable category that can be selected by Expenses and Budget Management. */
     suspend fun addCategory(category: Category): Result<Category> =
         withContext(Dispatchers.IO) {
             try {
-                // No id is sent: the database generates category_id (CAT###).
-                // NOTE: "description" must exist as a column in categories, otherwise remove that line.
                 val payload = buildJsonObject {
                     put("name", category.name)
                     put("icon", category.icon ?: "•")
@@ -125,9 +117,6 @@ class ExpenseRepository {
             }
         }
 
-    // ─── EXPENSES ──────────────────────────────────────────────
-
-    // CREATE — Add new expense
     suspend fun addExpense(expense: Expense): Result<Expense> =
         withContext(Dispatchers.IO) {
             try {
@@ -140,7 +129,6 @@ class ExpenseRepository {
             }
         }
 
-    // CREATE — Expense generated from a split bill (your share only)
     suspend fun addSplitBillExpense(
         userId: String,
         billId: String,
@@ -163,7 +151,6 @@ class ExpenseRepository {
         )
     }
 
-    // READ ALL — Get all expenses for a user
     suspend fun getExpenses(userId: String): Result<List<Expense>> =
         withContext(Dispatchers.IO) {
             try {
@@ -180,7 +167,6 @@ class ExpenseRepository {
             }
         }
 
-    // READ BY MONTH — Filter expenses by month
     suspend fun getExpensesByMonth(userId: String, month: String): Result<List<Expense>> =
         withContext(Dispatchers.IO) {
             try {
@@ -200,7 +186,6 @@ class ExpenseRepository {
             }
         }
 
-    // FILTER — By date range and/or category
     suspend fun filterExpenses(
         userId: String,
         startDate: String? = null,
@@ -228,7 +213,6 @@ class ExpenseRepository {
         }
     }
 
-    // UPDATE — Edit existing expense
     suspend fun updateExpense(expense: Expense): Result<Expense> =
         withContext(Dispatchers.IO) {
             try {
@@ -247,7 +231,6 @@ class ExpenseRepository {
             }
         }
 
-    // DELETE — Remove expense
     suspend fun deleteExpense(expenseId: String, userId: String?): Result<Unit> =
         withContext(Dispatchers.IO) {
             try {
@@ -264,7 +247,6 @@ class ExpenseRepository {
             }
         }
 
-    // UPDATE — Keep the creator's expense for a split bill in step with an edited bill
     suspend fun updateSplitBillExpense(
         billId: String,
         userId: String,
@@ -291,7 +273,6 @@ class ExpenseRepository {
             }
         }
 
-    // CLEAR SPLIT BILL REFERENCE — Keep expense but remove link
     suspend fun clearSplitBillReference(splitBillId: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             try {

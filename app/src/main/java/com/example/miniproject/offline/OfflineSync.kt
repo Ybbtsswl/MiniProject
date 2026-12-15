@@ -47,8 +47,6 @@ import java.util.concurrent.ConcurrentHashMap
 
 class OfflineUnavailableException(message: String) : Exception(message)
 
-// Same shared rows as the Supabase "categories" table (user_id = NULL).
-// Used only when nothing has been saved on the phone yet (first launch while offline).
 object DefaultCategories {
     val list = listOf(
         Category("CAT001", "", "Food", "🍜"),
@@ -207,8 +205,6 @@ object OfflineSync {
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
 
-    // ---------- copy of server expense data ----------
-
     suspend fun cacheMonth(userId: String, month: String, list: List<Expense>) = io {
         val ids = list.map { it.expenseId }.toSet()
         store(userId).update { d ->
@@ -226,8 +222,6 @@ object OfflineSync {
     suspend fun cacheAllIncome(userId: String, list: List<Income>) = io {
         store(userId).update { d -> d.copy(incomes = list, cachedIncomeAll = true) }
     }
-
-    // ---------- budget, savings and report copies ----------
 
     suspend fun cacheBudgets(userId: String, list: List<Budget>) = io {
         store(userId).update { d -> d.copy(budgets = list, cachedBudgets = true) }
@@ -386,7 +380,6 @@ object OfflineSync {
         store(userId).snapshot().profile
     }
 
-    /** Saves an avatar in the app-private folder so it remains available offline. */
     suspend fun cacheAvatar(userId: String, bytes: ByteArray, extension: String): String = io {
         val safeExtension = extension.lowercase().replace("[^a-z0-9]".toRegex(), "").ifBlank { "jpg" }
         val avatarDir = java.io.File(appContext!!.filesDir, "offline_avatars").apply { mkdirs() }
@@ -612,8 +605,6 @@ object OfflineSync {
         }
         _pendingCount.value = totalPending(st.snapshot())
     }
-
-    // ---------- income changes made without internet ----------
 
     suspend fun queueIncomeAdd(income: Income): Income = io {
         val st = store(income.userId)
@@ -844,8 +835,6 @@ object OfflineSync {
         _pendingCount.value = totalPending(st.snapshot())
     }
 
-    // ---------- sending waiting changes ----------
-
     fun syncNow() {
         scope.launch {
             lastUserId()?.let { syncPending(it, notify = true) }
@@ -871,7 +860,6 @@ object OfflineSync {
             val months = mutableSetOf<String>()
             var splitChanged = false
             var incomeChanged = false
-            // Maps temporary offline bill ids ("local-...") to real server bill ids once created
             val billIdRemap = mutableMapOf<String, String>()
 
             for (op in st.snapshot().pending) {
