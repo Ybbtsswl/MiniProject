@@ -45,9 +45,6 @@ class AuthRepository(
                     }
                 }
 
-                // With email confirmation enabled, signUpWith sends the code but
-                // does not create an active session yet. The profile is created
-                // only after the user enters a valid OTP.
                 Result.success(AuthOutcome.RegistrationOtpRequired)
             } else {
                 supabase.auth.signInWith(Email) {
@@ -58,29 +55,18 @@ class AuthRepository(
                 val user = supabase.auth.currentUserOrNull()
                     ?: error("Login succeeded but no user session was returned")
 
-                // Keep the authenticated user associated with the local cache.
-                // Supabase persists this session on the device, so a previously
-                // signed-in user can reopen the app and continue offline.
                 OfflineSync.rememberUser(user.id)
                 OfflineSync.saveOfflineLogin(user.id, normalizedEmail, request.password)
 
-                // Read the profile after login so the account data is verified and available.
                 profileRepository.getById(user.id).getOrThrow()
                 Result.success(AuthOutcome.SignedIn)
             }
         } catch (error: Exception) {
-            // The network monitor can briefly report online while the actual
-            // Supabase request fails (for example, DNS is unavailable). Try
-            // the encrypted local account record before showing the network
-            // error to the user.
             if (!request.isRegister && OfflineSync.ready &&
                 OfflineSync.verifyOfflineLogin(request.email, request.password)
             ) {
                 return Result.success(AuthOutcome.SignedIn)
             }
-            // Do not save or compare plaintext passwords. If Supabase has a
-            // persisted session, allow the same account to continue offline;
-            // otherwise an offline login must fail safely.
             if (!request.isRegister && OfflineSync.ready && !OfflineSync.isOnlineNow() &&
                 supabase.auth.currentSessionOrNull() != null
             ) {
@@ -137,8 +123,6 @@ class AuthRepository(
     suspend fun requestPasswordRecovery(email: String): Result<Unit> {
         return try {
             val normalizedEmail = email.trim().lowercase(Locale.ROOT)
-            // The RPC is only an optional account check. A decoding issue must
-            // not prevent the actual Supabase recovery request from running.
             val emailExists = runCatching {
                 supabase.postgrest.rpc(
                     "email_exists_for_recovery",
@@ -150,7 +134,6 @@ class AuthRepository(
                 error("Email not found. Please check the email address and try again.")
             }
 
-            // This sends the recovery email/OTP through Supabase Auth.
             supabase.auth.resetPasswordForEmail(normalizedEmail)
             Result.success(Unit)
         } catch (error: Exception) {
@@ -174,7 +157,6 @@ class AuthRepository(
     suspend fun updateRecoveredPassword(password: String): Result<Unit> {
         return try {
             supabase.auth.updateUser { this.password = password }
-            // Force the user to log in again with the new password.
             supabase.auth.signOut()
             Result.success(Unit)
         } catch (error: Exception) {

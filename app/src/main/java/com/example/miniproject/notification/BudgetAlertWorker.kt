@@ -44,7 +44,6 @@ data class BudgetWarning(
     val threshold: Int,
 )
 
-/** Sends once at 80%, 90%, 100%, and every additional 10% threshold. */
 class BudgetAlertWorker(
     appContext: Context,
     workerParameters: WorkerParameters,
@@ -188,7 +187,6 @@ object BudgetNotificationScheduler {
 
     fun checkNow(context: Context, userId: String) {
         val workManager = WorkManager.getInstance(context)
-        // Remove the old morning/night schedules from previous app versions.
         workManager.cancelUniqueWork(MORNING_WORK_NAME)
         workManager.cancelUniqueWork(EVENING_WORK_NAME)
         val request =
@@ -206,10 +204,6 @@ object BudgetNotificationScheduler {
         )
     }
 
-    /**
-     * Posts the threshold alert immediately from the freshly recalculated local budget.
-     * The background worker remains enabled as a backup for alerts while the app is closed.
-     */
     fun notifyThreshold(
         context: Context,
         userId: String,

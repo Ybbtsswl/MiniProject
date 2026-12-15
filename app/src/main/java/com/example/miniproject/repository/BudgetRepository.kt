@@ -14,7 +14,6 @@ class BudgetRepository {
     private val supabase = SupabaseClient.instance
     private val budgetTable = "budgets"
 
-    // READ — Load the signed-in user's active budget for the selected date.
     suspend fun getActiveBudget(userId: String, date: String): Result<Budget?> =
         withContext(Dispatchers.IO) {
             try {
@@ -37,7 +36,6 @@ class BudgetRepository {
             }
         }
 
-    // CREATE — Store a new budget owned by the signed-in user.
     suspend fun createBudget(budget: Budget): Result<Budget> =
         withContext(Dispatchers.IO) {
             try {
@@ -64,7 +62,6 @@ class BudgetRepository {
             }
         }
 
-    // UPDATE — The user filter prevents updating another user's budget.
     suspend fun updateBudget(budget: Budget): Result<Budget> =
         withContext(Dispatchers.IO) {
             try {
@@ -94,7 +91,6 @@ class BudgetRepository {
             }
         }
 
-    // UPDATE — Keep the budget summary synchronized with recorded expenses.
     suspend fun updateTotalSpent(budget: Budget, totalSpent: Double): Result<Unit> =
         withContext(Dispatchers.IO) {
             try {
@@ -110,7 +106,6 @@ class BudgetRepository {
             }
         }
 
-    // SYNC — Recalculate total_spent from the user's expense table rows.
     suspend fun syncSpentForUser(userId: String, referenceDate: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             try {

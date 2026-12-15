@@ -428,7 +428,6 @@ fun AuthScreen(
             Spacer(modifier = Modifier.height(18.dp))
 
             if (registerMode) {
-                // Extra scroll room keeps the button reachable above the keyboard.
                 Spacer(modifier = Modifier.height(120.dp))
             }
 

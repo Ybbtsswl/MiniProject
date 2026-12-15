@@ -3,7 +3,6 @@ package com.example.miniproject.data
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** Supabase model for the saving_goal table. */
 @Serializable
 data class SavingGoal(
     @SerialName("goal_id") val goalId: String,

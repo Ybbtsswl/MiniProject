@@ -16,7 +16,6 @@ data class Budget(
     @SerialName("created_at") val createdAt: String = "",
 )
 
-/** Calculated category values displayed by Budget Management. */
 data class BudgetCategory(
     val name: String,
     val icon: String,
@@ -35,7 +34,6 @@ data class BudgetCategory(
             }
 }
 
-// Budget percentages belong to the budget feature, not the shared category catalog.
 private val defaultBudgetShares =
     linkedMapOf(
         Categories.Food to 0.30,
@@ -44,7 +42,6 @@ private val defaultBudgetShares =
         Categories.Entertainment to 0.10,
     )
 
-/** Creates Budget Management cards using the shared category catalog. */
 fun buildBudgetCategories(
     spendingByCategory: Map<String, Double>,
     totalBudget: Double,

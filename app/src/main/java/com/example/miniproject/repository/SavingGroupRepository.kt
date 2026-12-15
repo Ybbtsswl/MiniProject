@@ -27,7 +27,6 @@ class SavingGroupRepository {
                     order("created_at", Order.DESCENDING)
                 }.decodeList<SavingGroupInvitationRecord>()
                 if (invitations.isEmpty()) return@runCatching emptyList()
-                // Names are optional enrichment: their failure must not hide an invitation.
                 val groups = runCatching { supabase.from("saving_groups").select {
                     filter { isIn("group_id", invitations.map { it.groupId }.distinct()) }
                 }.decodeList<SavingGroupRecord>().associateBy { it.groupId } }
@@ -82,8 +81,6 @@ class SavingGroupRepository {
         deadline: String,
     ): Result<SavingGroupRecord> = withContext(Dispatchers.IO) {
         runCatching {
-            // The database function derives the owner from auth.uid(). This prevents a stale or
-            // mismatched client owner ID from being rejected by the saving_groups RLS policy.
             supabase.postgrest
                 .rpc(
                     "create_saving_group",
@@ -95,7 +92,6 @@ class SavingGroupRepository {
                             put("p_deadline", deadline)
                         },
                 )
-                // This RPC returns a single composite object, not an array of rows.
                 .decodeAs<SavingGroupRecord>()
         }
     }
@@ -188,8 +184,6 @@ class SavingGroupRepository {
     suspend fun replaceOwnContribution(groupId: String, userId: String, amount: Double): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                // Keep one logical total for the member: clear all previous rows,
-                // then insert the replacement value once.
                 supabase.from("saving_group_contributions").update(
                     buildJsonObject { put("amount", 0.0) }
                 ) {

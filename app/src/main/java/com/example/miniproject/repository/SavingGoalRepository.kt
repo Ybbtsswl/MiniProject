@@ -13,7 +13,6 @@ class SavingGoalRepository {
     private val supabase = SupabaseClient.instance
     private val table = "saving_goal"
 
-    // READ — Only goals owned by the signed-in user.
     suspend fun getGoals(userId: String): Result<List<SavingGoal>> =
         withContext(Dispatchers.IO) {
             try {
@@ -31,7 +30,6 @@ class SavingGoalRepository {
             }
         }
 
-    // CREATE — Store a new goal for the signed-in user.
     suspend fun createGoal(goal: SavingGoal): Result<SavingGoal> =
         withContext(Dispatchers.IO) {
             try {
@@ -46,7 +44,6 @@ class SavingGoalRepository {
             }
         }
 
-    // UPDATE — User filter prevents changing another user's goal.
     suspend fun updateGoal(goal: SavingGoal, previous: SavingGoal): Result<SavingGoal> =
         withContext(Dispatchers.IO) {
             try {
@@ -59,7 +56,6 @@ class SavingGoalRepository {
                                 eq("goal_id", goal.goalId)
                                 eq("user_id", goal.userId)
 
-                                // Avoid overwriting a deposit made on another device.
                                 eq("current_amount", previous.currentAmount)
                                 eq("target_amount", previous.targetAmount)
                                 eq("goal_name", previous.goalName)
@@ -78,7 +74,6 @@ class SavingGoalRepository {
         return if (previous == null) createGoal(goal) else updateGoal(goal, previous)
     }
 
-    /** Used by the offline queue after reconnecting; it updates by owner and id. */
     suspend fun forceUpdateGoal(goal: SavingGoal): Result<SavingGoal> =
         withContext(Dispatchers.IO) {
             try {

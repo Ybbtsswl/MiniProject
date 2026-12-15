@@ -100,8 +100,6 @@ fun ProfileScreen(
                 avatarUrl = loadedProfile.avatarUrl
                 darkMode = loadedProfile.darkMode
             }
-            // If the profile row has not been cached yet, use the persisted
-            // Supabase session metadata instead of showing demo account data.
             if (profile == null) {
                 val authUser = SupabaseClient.instance.auth.currentUserOrNull()
                 val metadataName = authUser?.userMetadata?.get("full_name")
@@ -140,8 +138,6 @@ fun ProfileScreen(
             avatarUrl = localAvatarPath
             repository.uploadAvatar(currentUserId, bytes, extension)
                 .onSuccess { url ->
-                    // Keep the local preview even if the profile query returned
-                    // no row, then refresh the image URL to avoid displaying a stale bitmap.
                     profile = profile?.copy(avatarUrl = url)
                     avatarUrl = localAvatarPath
                     Toast.makeText(context, "Profile picture updated", Toast.LENGTH_SHORT).show()

@@ -315,7 +315,6 @@ class IncomeRepository {
             }
         }
 
-    /** Loads the local income copy while offline and refreshes it from Supabase when online. */
     suspend fun getIncomeOfflineAware(userId: String): Result<List<Income>> {
         if (OfflineSync.ready && !OfflineSync.isOnlineNow()) {
             return OfflineSync.readIncome(userId)?.let { Result.success(it) }

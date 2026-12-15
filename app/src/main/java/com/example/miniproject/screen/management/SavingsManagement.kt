@@ -1,9 +1,3 @@
-/*
- * ============================================================================
- * Module 2: Savings Management (FR-SVG-001 to FR-SVG-009)
- * File: SavingsManagement.kt
- * ============================================================================
- */
 package com.example.miniproject.screen.management
 
 import androidx.compose.foundation.BorderStroke
@@ -49,9 +43,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.launch
 
-// ============================================================================
-// 1. SAVINGS & GROUP CHALLENGE DATA MODELS (MATCHING UML CLASS DIAGRAM)
-// ============================================================================
 enum class SavingsSubTab(val label: String) {
     PERSONAL("Personal Goals"),
     GROUP("Group Goals"),
@@ -59,11 +50,6 @@ enum class SavingsSubTab(val label: String) {
 
 data class SavingsContribution(val id: String, val amount: Double, val date: String)
 
-/**
- * UML Entity: Saving Goal +String goalId, +String userId, +String goalName, +String description,
- * +double targetAmount, +double currentAmount, +double remainingAmount, +String deadline, +double
- * progressPercentage, +String status = "ACTIVE"
- */
 data class SavingGoal(
     val goalId: String,
     val userId: String,
@@ -157,12 +143,6 @@ fun computeSavingGoalStatus(currentAmount: Double, targetAmount: Double, deadlin
     return if (dl != null && dl.isBefore(today)) "EXPIRED" else "ACTIVE"
 }
 
-// ============================================================================
-// 2. SAVINGS VIEWMODEL
-// ============================================================================
-// ============================================================================
-// 3. SAVINGS MANAGEMENT SCREEN & DIALOGS
-// ============================================================================
 @Composable
 fun SavingsManagementScreen(
     vm: SavingsViewModel,
@@ -630,7 +610,6 @@ fun SavingsManagementScreen(
             }
         } // Content column
 
-        // Personal goals use the same persistent bottom action as Expenses.
         if (vm.savingsSubTab == SavingsSubTab.PERSONAL ||
             (vm.savingsSubTab == SavingsSubTab.GROUP && vm.selectedChallengeId == null)
         ) {
@@ -1308,7 +1287,6 @@ fun GroupChallengeDetailContent(
     }
 }
 
-/** Full-page flow for creating a personal savings goal. */
 @Composable
 fun AddSavingsGoalScreen(
     vm: SavingsViewModel,

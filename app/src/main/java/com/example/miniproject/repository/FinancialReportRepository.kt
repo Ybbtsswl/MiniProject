@@ -13,7 +13,6 @@ class FinancialReportRepository {
     private val supabase = SupabaseClient.instance
     private val table = "financial_report"
 
-    // READ — Load the signed-in user's saved report history.
     suspend fun getReports(userId: String): Result<List<FinancialReport>> =
         withContext(Dispatchers.IO) {
             try {
@@ -32,7 +31,6 @@ class FinancialReportRepository {
             }
         }
 
-    // CREATE — Supabase calculates totals for the selected dates with its trigger.
     suspend fun createReport(
         userId: String,
         reportType: String,
@@ -61,7 +59,6 @@ class FinancialReportRepository {
             }
         }
 
-    // UPDATE — Remember the downloaded filename for this user's report record.
     suspend fun updateFilePath(userId: String, reportId: String, filePath: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             try {

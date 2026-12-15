@@ -1,9 +1,3 @@
-/*
- * ============================================================================
- * Module 1: Budget Management (FR-BGT-001 to FR-BGT-006)
- * File: BudgetManagement.kt
- * ============================================================================
- */
 package com.example.miniproject.screen.management
 
 import androidx.compose.foundation.BorderStroke
@@ -50,9 +44,6 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 
-// ============================================================================
-// 1. BUDGET DATA MODELS (MATCHING UML CLASS DIAGRAM)
-// ============================================================================
 data class BudgetExpense(
     val id: String,
     val description: String,
@@ -60,10 +51,6 @@ data class BudgetExpense(
     val date: String, // YYYY-MM-DD
 )
 
-/**
- * UML Entity: Budget +String budgetId, +String userId, +String budgetName, +double amountLimit,
- * +double totalSpent, +date startDate, +date endDate, +String status, +datetime createdAt
- */
 data class Budget(
     val budgetId: String,
     val userId: String,
@@ -106,12 +93,6 @@ fun computeBudgetStatus(spent: Double, limit: Double): String {
     }
 }
 
-// ============================================================================
-// 2. BUDGET VIEWMODEL
-// ============================================================================
-// ============================================================================
-// 3. BUDGET MANAGEMENT SCREEN & DIALOGS
-// ============================================================================
 @Composable
 fun BudgetManagementScreen(
     vm: BudgetViewModel,
@@ -141,10 +122,7 @@ fun BudgetManagementScreen(
                 PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Alert Banners
             if (visibleAlerts.isNotEmpty()) {
-                // Alerts and budget cards can refer to the same budget. Their keys must
-                // remain distinct or LazyColumn throws when an 80% alert first appears.
                 items(visibleAlerts, key = { "alert-${it.id}" }) { alert ->
                     Surface(
                         color = if (alert.isDanger) MoneeColors.DangerBg else MoneeColors.WarningBg,
@@ -206,7 +184,6 @@ fun BudgetManagementScreen(
                 }
             }
 
-            // Monthly Overview Card (Yellow Gradient)
             item {
                 Box(
                     modifier =
@@ -308,7 +285,6 @@ fun BudgetManagementScreen(
                 }
             }
 
-            // Budget list heading. The primary action stays fixed at the bottom.
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -337,7 +313,6 @@ fun BudgetManagementScreen(
                 }
             }
 
-            // Budget Cards List
             if (vm.budgets.isEmpty()) {
                 item {
                     Surface(
@@ -383,7 +358,6 @@ fun BudgetManagementScreen(
             }
         }
 
-        // Keep the main action reachable while the budget list scrolls behind it.
         Box(
             modifier =
                 Modifier.align(Alignment.BottomCenter)
@@ -663,7 +637,6 @@ fun BudgetCardItem(
     }
 }
 
-/** Full-page create flow. Editing remains a compact dialog from an existing budget card. */
 @Composable
 fun AddBudgetScreen(
     vm: BudgetViewModel,

@@ -1,9 +1,3 @@
-/*
- * ============================================================================
- * Module 3: Financial Analytics & Reports (FR-FAR-001 to FR-FAR-007)
- * File: FinancialReport.kt
- * ============================================================================
- */
 package com.example.miniproject.screen.management
 
 import android.content.Intent
@@ -53,9 +47,6 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlinx.coroutines.launch
 
-// ============================================================================
-// 1. FINANCIAL REPORT DATA MODELS (MATCHING UML CLASS DIAGRAM)
-// ============================================================================
 enum class AnalyticsPeriod(val label: String) {
     DAILY("Daily"),
     WEEKLY("Weekly"),
@@ -63,11 +54,6 @@ enum class AnalyticsPeriod(val label: String) {
     YEARLY("Yearly"),
 }
 
-/**
- * UML Entity: Financial_Report +String reportId, +String userId, +String reportType, +date
- * startDate, +date endDate, +double totalIncome, +double totalExpenses, +double totalSavings,
- * +datetime generatedAt, +String? file_path = null
- */
 data class FinancialReport(
     val reportId: String,
     val userId: String,
@@ -99,12 +85,6 @@ data class AnalyticsDataset(
     val trendSavings: List<Double>,
 )
 
-// ============================================================================
-// 2. FINANCIAL REPORT VIEWMODEL
-// ============================================================================
-// ============================================================================
-// 3. ANALYTICS & REPORTS SCREEN + CHARTS + REPORT MODAL
-// ============================================================================
 @Composable
 fun AnalyticsReportsScreen(
     vm: FinancialReportViewModel,
@@ -971,7 +951,6 @@ fun GeneratedReportPopupModal(
     }
 }
 
-/** Full-page category breakdown opened from the report summary card. */
 @Composable
 fun CategoryInsightsScreen(vm: FinancialReportViewModel, budgets: List<Budget>) {
     val data = vm.getAnalyticsDataset(budgets)
@@ -1094,9 +1073,6 @@ fun CategoryInsightsScreen(vm: FinancialReportViewModel, budgets: List<Budget>) 
     }
 }
 
-// ============================================================================
-// 4. COMPOSE CANVAS CHARTS
-// ============================================================================
 @Composable
 fun ComposeDonutChart(categories: List<CategoryComparison>) {
     val total = categories.sumOf { it.actual }.coerceAtLeast(1.0)

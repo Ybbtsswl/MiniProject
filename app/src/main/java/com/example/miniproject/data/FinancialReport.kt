@@ -3,7 +3,6 @@ package com.example.miniproject.data
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** Supabase model for the financial_report table. */
 @Serializable
 data class FinancialReport(
     @SerialName("report_id") val reportId: String,
