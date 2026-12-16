@@ -80,17 +80,17 @@ sealed class Screen(val route: String) {
     }
 }
 
-// Shared management tabs live with the app routes so navigation has one source of truth.
+
 enum class MoneeTab(val label: String) {
     BUDGET("Budget"),
     SAVINGS("Savings"),
     ANALYTICS("Analytics"),
 }
 
-// Safe "back": pressing back (or the on-screen arrow) many times quickly used to call
-// popBackStack() again while the previous screen was still animating out, which could pop
-// the root screen and leave the app on a blank screen or crash it.
-// Only go back when the current screen is fully shown AND there is a screen to go back to.
+
+
+
+
 private fun NavHostController.safeBack() {
     if (currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED &&
         previousBackStackEntry != null
@@ -114,14 +114,14 @@ fun AppNavHost(
         modifier = modifier
     ) {
         composable(Screen.Startup.route) {
-            // Supabase Auth persists the session on the device. Check it before
-            // showing onboarding so returning users go straight to the dashboard.
+            
+            
             LaunchedEffect(Unit) {
                 val destination = if (supabaseClient.auth.currentSessionOrNull() != null) {
                     Screen.Dashboard.route
                 } else {
-                    // A logged-out user should always see the login/register
-                    // screen, including after an app restart.
+                    
+                    
                     Screen.Auth.createRoute(isRegister = false)
                 }
 
@@ -208,7 +208,7 @@ fun AppNavHost(
                         popUpTo(Screen.Auth.route) { inclusive = true }
                     }
                 },
-                // Return to the existing registration screen so its entered fields remain.
+                
                 onBack = { navController.safeBack() }
             )
         }
@@ -413,7 +413,7 @@ fun AppNavHost(
                 viewModel = splitBillViewModel,
                 onBack = { navController.safeBack() },
                 onSuccess = {
-                    splitBillViewModel.loadBills(userId)   // so the new bill shows in the list
+                    splitBillViewModel.loadBills(userId)   
                     navController.safeBack()
                 }
             )
@@ -483,7 +483,7 @@ fun AppNavHost(
                 onSuccess = {
                     splitBillViewModel.loadBills(userId)
                     navController.previousBackStackEntry?.savedStateHandle?.set("refresh_bill", true)
-                    navController.safeBack()   // back to the detail screen
+                    navController.safeBack()   
                 }
             )
         }
@@ -515,7 +515,7 @@ fun AppNavHost(
 
             LaunchedEffect(billId) { reload(refreshList = false) }
 
-            // coming back from the edit screen: reload so the saved changes show
+            
             val refreshFlag by backStackEntry.savedStateHandle
                 .getStateFlow("refresh_bill", false).collectAsState()
             LaunchedEffect(refreshFlag) {
