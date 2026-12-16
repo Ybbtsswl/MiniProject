@@ -61,7 +61,7 @@ data class SavingGoal(
     val deadline: String,
     val progressPercentage: Double =
         if (targetAmount > 0.0) min(100.0, (currentAmount / targetAmount) * 100.0) else 0.0,
-    val status: String = "ACTIVE", // "ACTIVE" | "COMPLETED" | "EXPIRED"
+    val status: String = "ACTIVE",
     val startDate: String = LocalDate.now().toString(),
     val contributions: List<SavingsContribution> = emptyList(),
 )

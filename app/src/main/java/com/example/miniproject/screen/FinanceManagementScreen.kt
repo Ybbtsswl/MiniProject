@@ -28,7 +28,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
-// Each NavGraph destination opens one management page with its own standard app bar.
+
 @Composable
 fun BudgetScreen(userId: String?, onBack: () -> Unit, onManageExpenses: () -> Unit) {
     FinanceManagementScreen(userId, MoneeTab.BUDGET, onBack)

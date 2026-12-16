@@ -59,7 +59,7 @@ data class Budget(
     val totalSpent: Double,
     val startDate: LocalDate,
     val endDate: LocalDate,
-    val status: String = "ACTIVE", // "ACTIVE" | "WARNING" | "EXCEEDED"
+    val status: String = "ACTIVE",
     val createdAt: LocalDateTime = LocalDateTime.now(),
     val category: String = "Food & Dining",
     val expenses: List<BudgetExpense> = emptyList(),
