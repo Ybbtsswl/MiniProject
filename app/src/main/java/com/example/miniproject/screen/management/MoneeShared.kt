@@ -1,12 +1,4 @@
-/*
- * ============================================================================
- * Monee — Shared UI Theme, Formatting Helpers & Components
- * File: MoneeShared.kt
- * ============================================================================
- * Place all 4 files (MoneeShared.kt, BudgetManagement.kt, SavingsManagement.kt,
- * FinancialReport.kt) inside the same package: com.monee.app
- * ============================================================================
- */
+
 package com.example.miniproject.screen.management
 
 import androidx.compose.foundation.BorderStroke
@@ -35,9 +27,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-// ============================================================================
-// 1. DESIGN TOKENS & YELLOW/GOLD THEME PALETTE
-// ============================================================================
+
 object MoneeColors {
     val BrandYellow: Color get() = MoneeYellowLight
     val BrandGold: Color get() = MoneeYellow
@@ -109,9 +99,9 @@ fun reportCategoryColor(category: String): Color {
     return ReportCategoryPalette[index]
 }
 
-// ============================================================================
-// 2. SHARED FORMATTING HELPERS
-// ============================================================================
+
+
+
 fun formatRM(amount: Double): String {
     val nf =
         NumberFormat.getNumberInstance(Locale("en", "MY")).apply {
@@ -232,9 +222,9 @@ fun MoneeDateField(
     }
 }
 
-// ============================================================================
-// 3. SHARED REUSABLE UI COMPONENTS
-// ============================================================================
+
+
+
 @Composable
 fun KpiCard(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
     Surface(

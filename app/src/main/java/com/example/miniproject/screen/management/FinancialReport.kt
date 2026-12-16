@@ -57,7 +57,7 @@ enum class AnalyticsPeriod(val label: String) {
 data class FinancialReport(
     val reportId: String,
     val userId: String,
-    val reportType: String, // "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY"
+    val reportType: String, 
     val startDate: LocalDate,
     val endDate: LocalDate,
     val totalIncome: Double,

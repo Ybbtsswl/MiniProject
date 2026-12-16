@@ -456,7 +456,7 @@ object OfflineSync {
             .sortedByDescending { it.date }
     }
 
-    // ---------- copy of server split bill & group data ----------
+    
 
     suspend fun cacheSplitBills(userId: String, bills: List<SplitBill>) = io {
         store(userId).update { d ->
@@ -502,7 +502,7 @@ object OfflineSync {
         replaceAll: Boolean = false
     ) = io {
         store(userId).update { d ->
-            // replaceAll = true throws away the old saved copy first (groups deleted elsewhere, temporary offline ones)
+            
             val existing = if (replaceAll) mutableMapOf<String, CachedGroupBundle>() else d.groupBundles.toMutableMap()
             groupsWithMembers.forEach { (g, m) ->
                 existing[g.groupId] = CachedGroupBundle(g, m)
@@ -550,7 +550,7 @@ object OfflineSync {
         merged[groupId]?.members
     }
 
-    // ---------- expense changes made without internet ----------
+    
 
     suspend fun queueAdd(expense: Expense) = io {
         val st = store(expense.userId.toString())
@@ -657,7 +657,7 @@ object OfflineSync {
         _pendingCount.value = totalPending(st.snapshot())
     }
 
-    // ---------- split bill & group changes made without internet ----------
+    
 
     suspend fun queueCreateSplitBill(
         userId: String,

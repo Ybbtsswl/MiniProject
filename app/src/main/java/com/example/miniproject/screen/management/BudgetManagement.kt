@@ -48,7 +48,7 @@ data class BudgetExpense(
     val id: String,
     val description: String,
     val amount: Double,
-    val date: String, // YYYY-MM-DD
+    val date: String, 
 )
 
 data class Budget(
